@@ -322,76 +322,10 @@ fn retire_originals(dir: &Path, owner: &Value, account: &Account, old: &Value) {
     }
 }
 
-fn snapshot(dir: &Path, id: &Value, inbox: bool) -> Option<Value> {
-    let mut page = json_file(&dir.join("page"))?;
-    if page["owner"] != *id || !page["rows"].is_array() || !page["folders"].is_array() {
-        return None;
-    }
-    if inbox || page.get("revision").is_some() {
-        // Keep the user's last folder and account counters. The history
-        // worker only replaces numbered pages, including the unified inbox.
-        let counts = page["accountCounts"].take();
-        let folders = page["folders"].take();
-        let (index, number) = if inbox {
-            let index = folders.as_array()?.iter().position(|f| f["name"].as_str()
-                .is_some_and(|name| name.eq_ignore_ascii_case("inbox")))?;
-            (index, 1)
-        } else {
-            (page["folder"].as_u64()? as usize, u32::try_from(page["number"].as_u64()?).ok()?)
-        };
-        if page.get("revision").is_some() || page["folder"] != index || page["number"].as_u64().unwrap_or(1) != 1 {
-            let folder = folders[index]["key"].as_str()?;
-            page = stored_page(dir, id, folder, number)
-                .or_else(|| (number != 1).then(|| stored_page(dir, id, folder, 1)).flatten())?;
-        }
-        page["folders"] = folders;
-        page["folder"] = json!(index);
-        page["accountCounts"] = counts;
-    }
-    Some(page)
-}
-
-pub fn unified(request: &Value) -> Result<Value, &'static str> {
-    let root = cache_root(request)?;
-    let accounts = request["id"].as_array().ok_or("Missing accounts")?;
-    let mut rows = Vec::new();
-    let mut account_counts = Vec::new();
-    for (index, record) in accounts.iter().enumerate() {
-        let Some(id) = account(record) else { continue };
-        let directory = root.join(key(&id));
-        let page = snapshot(&directory, &id, true);
-        let metadata = page.as_ref().map(|p| p["accountCounts"].clone())
-            .or_else(|| snapshot(&directory, &id, false).map(|p| p["accountCounts"].clone())).unwrap_or(Value::Null);
-        account_counts.push(json!({"index":index,"owner":{"host":id[0],"user":id[1]},"counts":metadata}));
-        let Some(mut page) = page else { continue; };
-        let folder = page["folder"].take();
-        let source_index = account_counts.len() - 1;
-        account_counts[source_index]["folders"] = page["folders"].take();
-        account_counts[source_index]["folder"] = folder.clone();
-        if let Value::Array(mut source) = page["rows"].take() {
-            source.retain(|row| row["id"].is_u64() && row["key"].is_string());
-            for row in &mut source {
-                row["sourceId"] = row["id"].take();
-                row["folder"] = folder.clone();
-                row["accountIndex"] = json!(index);
-            }
-            rows.append(&mut source);
-        }
-    }
-    rows.sort_by_key(|row| std::cmp::Reverse(row["date"].as_i64()));
-    for (id, row) in rows.iter_mut().enumerate() {
-        row["id"] = json!(id);
-    }
-    let unread = rows.iter().filter(|row| row["read"] == false).count();
-    let server_unread = (!account_counts.is_empty()).then(|| account_counts.iter().try_fold(0u64, |sum, entry| {
-        let counts = &entry["counts"];
-        if counts["scope"] != "inbox-and-declared-starred" || !counts["observedAtMillis"].is_u64() { return None; }
-        sum.checked_add(counts["unread"].as_u64()?)
-    })).flatten();
-    let mut result = json!({"unified":true,"folders":[],"unread":server_unread,"unreadOnPage":unread,"accountCounts":account_counts});
-    result["rows"] = Value::Array(rows);
-    Ok(result)
-}
+mod unified;
+pub(crate) use unified::label_folders;
+use unified::snapshot;
+pub use unified::unified;
 
 // The only writer holds this descriptor across history turns. Never resume
 // from an arbitrary .part file left on disk after a crash or account change.
@@ -611,7 +545,7 @@ impl Cache {
             if let Some(page) = self
                 .dir
                 .as_ref()
-                .and_then(|dir| snapshot(dir, &self.id, inbox))
+                .and_then(|dir| snapshot(dir, &self.id, inbox, request["changes"]["folderKey"].as_str()))
             {
                 self.page = Some(page.clone());
                 return Ok(page);

@@ -73,11 +73,13 @@ wins. Each sealed snapshot is limited to 32 KiB and 64 accounts.
 
 ## Mailbox defaults
 
-Android follows the system theme and uses a compact, subject-first inbox. Swipe left to toggle read status or right to select. Related messages with a known common thread ID stay together on the current page. The reader prefers HTML and falls back to proportional text.
+Android follows the system theme. Both clients default to two lines per message. Choose three lines to add a preview. On Android, swipe left to toggle read status or right to select. Related messages with a known common thread ID stay together on the current page. The reader prefers HTML and falls back to proportional text.
 
-BetterMail opens Unified Inbox with the first cached inbox page from each signed-in account. Select a message to open it in the reader. On desktop, **Ctrl+K** searches the current page. Compose uses the first account in Unified Inbox. Select a specific mailbox first to use that address.
+BetterMail opens Unified Inbox with the first cached inbox page from each signed-in account. Use the folder list for a combined view of Sent, Drafts, Archive and other folders. Each account contributes at most one folder for each standard role, with server-declared roles taking precedence. Other folders match by exact provider key. Hide folders in the account settings to exclude them from navigation and the merged view. Inbox always stays visible.
 
-Set the foreground refresh interval per account or choose manual refresh. Centeral syncs the theme, sender names, message text size and refresh intervals in separate account-only settings keys. Swipe actions and local profile customizations stay on the device. **Backup** offers JSON and encrypted files. **Restore** detects the format.
+On wide desktops, the reader previews the first visible message from cache without marking it read. Click a message to open it. Click avatars to select messages, then right-click for actions or use the selection toolbar. Changes across accounts run separately and stop if a provider fails. Earlier changes remain in effect. **Ctrl+K** searches the current page. Compose uses the first account in Unified Inbox. Select a specific mailbox first to use that address.
+
+Set the foreground refresh interval per account or choose manual refresh. Centeral syncs theme, sender names, line count, text size, per-account folder visibility and refresh intervals in separate account-only settings keys. Android clients also sync swipe actions and page order. Local profile customizations stay on the device. The client merges folder visibility changes against the last synced set and retains unrelated changes. Centeral resolves simultaneous writes to the same key. **Backup** offers JSON and encrypted files. **Restore** detects the format.
 
 The IMAP client caches messages on the displayed page and downloads older pages in the background. Completed originals remain available offline. Messages over 32 MiB use a text preview. Incomplete downloads, uncached folders and remote images can still require a network connection. Android uses its private files directory and desktop uses the platform cache directory. Mail cache files rely on local filesystem permissions. IMAP history has no fixed retention cap, so check free disk space in Settings.
 

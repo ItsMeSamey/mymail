@@ -123,6 +123,8 @@ impl Client {
         let action = request["action"].as_str().unwrap_or_default().to_owned();
         let startup = action == "cache" && request["startup"] == true;
         let path = request["path"].clone();
+        let unified_folder = request["unifiedFolder"].clone();
+        let visibility = request["hiddenFolders"].clone();
         let cached_inboxes = if startup { request["cachedInboxes"].take() } else { Value::Null };
         if action == "backfill" {
             let mut result = self.dispatch(request).unwrap_or_else(|_| json!({"next":null}));
@@ -158,10 +160,15 @@ impl Client {
                             candidate.load()?;
                         }
                     }
-                    Some(json!({"host":candidate.owner[0],"user":candidate.owner[1]}))
+                    use base64::Engine;
+                    let host = candidate.owner[0].as_str()?;
+                    let user = candidate.owner[1].as_str()?;
+                    let digest = Sha256::digest(format!("{host}\0{user}"));
+                    let slot = format!("folders.{}", base64::engine::general_purpose::STANDARD.encode(digest));
+                    Some(json!({"host":host,"user":user,"hiddenFolders":visibility[slot]}))
                 }).collect();
                 if !ids.is_empty() {
-                    return cache::unified(&json!({"path":path,"id":ids}));
+                    return cache::unified(&json!({"path":path,"id":ids,"unifiedFolder":unified_folder}));
                 }
             }
         }

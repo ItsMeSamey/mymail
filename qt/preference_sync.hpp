@@ -17,7 +17,7 @@ class PreferenceSync final {
         if (owner.isEmpty()) return;
         const auto previous = QJsonDocument::fromJson(store.value(baselineKey()).toByteArray()).object();
         sent = settings.preferences(accounts);
-        QJsonArray keys{"theme", "textSize", "names"};
+        QJsonArray keys{"theme", "textSize", "names", "lines"};
         for (auto entry : accounts) {
             const auto account = entry.toObject().value("owner").toObject();
             const auto host = account.value("host").toString().trimmed().toLower();
@@ -25,6 +25,7 @@ class PreferenceSync final {
             if (host.isEmpty() || user.isEmpty() || host == "maildir") continue;
             const auto id = QCryptographicHash::hash(host.toUtf8() + '\0' + user.toUtf8(), QCryptographicHash::Sha256);
             keys.append("refresh." + QString::fromLatin1(id.toBase64()));
+            keys.append("folders." + QString::fromLatin1(id.toBase64()));
         }
         QJsonObject request{{"action", "centeral-settings"}, {"account", owner},
                             {"local", sent}, {"previous", previous}, {"keys", keys}};

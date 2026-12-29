@@ -64,13 +64,23 @@ internal object UnifiedMailboxRoute {
                 rows.map { it.owner }.distinct().size == rows.size
         }
     }
+    private fun source(view: JSONObject, entry: OwnerEntry): Source? {
+        val key = folderKey(entry.value) ?: return null
+        if (entry.value.opt("cached") == false) return null
+        if (view.has("unifiedFolder")) {
+            val selected = UnifiedFolders.current(view)
+            if (selected != folderKey(view) ||
+                UnifiedFolders.index(entry.value, selected) != int(entry.value.opt("folder"))) return null
+        }
+        return Source(entry.index, entry.owner, entry.value, key)
+    }
     fun source(view: JSONObject, index: Int): Source? {
         val entry = owners(view)?.singleOrNull { it.index == index } ?: return null
-        return Source(entry.index, entry.owner, entry.value, folderKey(entry.value) ?: return null)
+        return source(view,entry)
     }
     fun source(view: JSONObject, wanted: Pair<String,String>): Source? {
         val entry = owners(view)?.singleOrNull { it.owner == wanted } ?: return null
-        return Source(entry.index, entry.owner, entry.value, folderKey(entry.value) ?: return null)
+        return source(view,entry)
     }
     // Metadata-only UI lookup can still display an owner without an inbox
     // snapshot; effect admission requires the complete source above.

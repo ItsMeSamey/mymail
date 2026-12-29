@@ -12,6 +12,9 @@ internal class MailAccountPreferences(context: Context, host: String, user: Stri
     var refreshMinutes: Int
         get() = store.getInt("$id.refresh", 1)
         set(value) { store.edit().putInt("$id.refresh", value).apply() }
+    var hiddenFolders: Set<String>
+        get() = store.getStringSet("$id.hidden", null).orEmpty().toSet()
+        set(value) { store.edit().putStringSet("$id.hidden", value.toSet()).apply() }
     val monogram get() = store.getString("$id.initials", null)
     val photo get() = store.getString("$id.photo", null)
 
@@ -20,6 +23,6 @@ internal class MailAccountPreferences(context: Context, host: String, user: Stri
     }
 
     fun clear() {
-        store.edit().remove("$id.initials").remove("$id.photo").remove("$id.refresh").apply()
+        store.edit().remove("$id.initials").remove("$id.photo").remove("$id.refresh").remove("$id.hidden").apply()
     }
 }

@@ -32,4 +32,24 @@ class MailPreferenceSyncTest {
         assertEquals(2, local.getInt("theme", 0))
         assertFalse(sync())
     }
+    @Test fun folderVisibilityMergesOfflineEdits() {
+        val app = RuntimeEnvironment.getApplication()
+        val account = MailAccountPreferences(app, "example.org", "A")
+        val key = "folders.${account.id}"
+        val first = "a".repeat(64)
+        val second = "b".repeat(64)
+        val third = "c".repeat(64)
+        val remote = mutableMapOf(key to org.json.JSONArray(listOf(first)).toString(), "lines" to "3")
+        fun sync() = syncMailPreferences(app, "diverged", listOf("example.org" to "A"), remote::get) { k,v -> remote[k] = v }
+        assertTrue(sync())
+        assertEquals(setOf(first), account.hiddenFolders)
+        account.hiddenFolders = setOf(second)
+        remote[key] = org.json.JSONArray(listOf(first, third)).toString()
+        assertTrue(sync())
+        assertEquals(setOf(second, third), account.hiddenFolders)
+        assertEquals(org.json.JSONArray(listOf(second,third)).toString(), remote[key])
+        remote[key] = "[\"bad\"]"
+        assertFalse(sync())
+        assertEquals(setOf(second,third), account.hiddenFolders)
+    }
 }

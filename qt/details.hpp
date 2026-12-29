@@ -1,5 +1,6 @@
 #pragma once
 #include <QtWidgets>
+#include <smallthingz/bettermail/list_presentation.hpp>
 #include <optional>
 #include <functional>
 
@@ -117,7 +118,7 @@ class MessageDetails final : public QToolButton {
         const int space = available - metrics.horizontalAdvance(date + "    ");
         auto label = space > 4 * metrics.averageCharWidth()
             ? metrics.elidedText(recipients, Qt::ElideRight, space) + "    " + date
-            : metrics.elidedText(date, Qt::ElideRight, available);
+            : metrics.elidedText(recipients, Qt::ElideRight, available);
         setText(label.trimmed().replace('&', "&&"));
     }
     void details() {
@@ -253,7 +254,7 @@ public:
     MessageDetails() {
         setAutoRaise(true);
         setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        setIcon(QIcon::fromTheme("go-down", style()->standardIcon(QStyle::SP_ArrowDown)));
+        setArrowType(Qt::DownArrow);
         setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         setFocusPolicy(Qt::StrongFocus);
         setToolTip(tr("Message details"));
@@ -301,7 +302,7 @@ public:
         date.clear();
         if (row.value("date").isDouble()) {
             const auto stamp = QDateTime::fromMSecsSinceEpoch(row.value("date").toInteger());
-            date = QLocale().toString(stamp, QLocale::ShortFormat);
+            date = MailListPresentation::dateTime(stamp, MailListPresentation::DateMode::Contextual, QLocale(), QDate::currentDate());
             add(tr("Date"), QLocale().toString(stamp, QLocale::LongFormat));
         }
         add(tr("Folder"), state.value("folders").toArray().at(state.value("folder").toInt(-1)).toObject().value("name").toString());
@@ -309,7 +310,7 @@ public:
         QStringList summaries;
         if (!toNames.isEmpty()) summaries << tr("To %1").arg(toNames.join(", "));
         if (!ccNames.isEmpty()) summaries << tr("Cc %1").arg(ccNames.join(", "));
-        recipients = summaries.isEmpty() ? toolTip() : summaries.join(" · ");
+        recipients = summaries.isEmpty() ? tr("Details") : summaries.join(" · ");
         setAccessibleName(toolTip() + ", " + recipients + " " + date);
         updateTitle();
         setVisible(!fields.isEmpty());

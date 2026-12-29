@@ -437,6 +437,7 @@ pub mod live {
         pub history_changed: bool,
         pub history_offline: bool,
         imap_selection_valid: bool,
+        pub folder_roles: std::collections::BTreeMap<String, &'static str>,
         starred_mailbox: Option<String>,
         draft_mailbox: Option<String>,
         cache: std::collections::VecDeque<Cached>,
@@ -506,6 +507,7 @@ pub mod live {
             // Keep the existing single LIST round trip and the same selectable
             // mailbox conversion as io-email. Prefer declared special-use roles.
             // Only Drafts allows a single unambiguous conventional fallback.
+            let mut folder_roles = std::collections::BTreeMap::new();
             let (folders, starred_mailbox, draft_mailbox) = if let Some(imap) = &mut client.imap {
                 use io_imap::types::{flag::FlagNameAttribute, mailbox::Mailbox as ImapMailbox};
                 let rows = imap.inner.list("".try_into().expect("empty LIST reference"), "*".try_into().expect("LIST wildcard"))
@@ -523,6 +525,15 @@ pub mod live {
                         drafts.push(name.clone());
                     } else if name.eq_ignore_ascii_case("Drafts") { fallback.push(name.clone()); }
                     if declared_starred(&attrs) && !name.eq_ignore_ascii_case("inbox") { flagged.insert(name.clone()); }
+                    for attr in &attrs {
+                        let role = match attr.to_string().to_ascii_lowercase().as_str() {
+                            "\\drafts" => "drafts", "\\sent" => "sent", "\\trash" => "trash",
+                            "\\junk" => "spam", "\\archive" => "archive", "\\flagged" => "starred",
+                            "\\all" => "all", "\\important" => "important", _ => continue,
+                        };
+                        folder_roles.insert(name.clone(), role);
+                        break;
+                    }
                     Some(Mailbox { id: name.clone(), name, total: None, unread: None })
                 }).collect();
                 let starred = if flagged.len() == 1 { flagged.into_iter().next() } else { None };
@@ -544,6 +555,7 @@ pub mod live {
                 history_changed: false,
                 history_offline: false,
                 imap_selection_valid: false,
+                folder_roles,
                 starred_mailbox,
                 draft_mailbox,
                 cache: Default::default(),
@@ -710,6 +722,11 @@ pub mod live {
             self.load(self.folder, page)
         }
         pub fn trash(&self) -> Option<usize> {
+            let mut declared = self.folders.iter().enumerate()
+                .filter(|(_, f)| self.folder_roles.get(&f.id) == Some(&"trash"));
+            if let Some((index,_)) = declared.next() {
+                return (declared.next().is_none() && index != self.folder).then_some(index);
+            }
             self.folders.iter().position(|f| matches!(f.name.to_ascii_lowercase().as_str(),
                 "trash" | "deleted items" | "[gmail]/trash" | "[gmail]/bin" | "[google mail]/trash"))
                 .filter(|&i| i != self.folder)

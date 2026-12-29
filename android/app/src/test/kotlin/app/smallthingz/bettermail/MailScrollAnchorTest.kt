@@ -5,6 +5,7 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ListView
+import androidx.lifecycle.ViewModelProvider
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -65,6 +66,52 @@ class MailScrollAnchorTest {
         assertEquals("same",current.getString("key")); assertEquals("stable original account",1,current.getInt("accountIndex"))
         assertEquals(2,list.firstVisiblePosition);assertEquals(before,list.getChildAt(0).top)
     }
+    @Test fun accountFolderChecklistKeepsInboxVisible() = mounted(focused = true) { owner ->
+        val mailbox = page("one", "INBOX", listOf("message"))
+        mailbox.getJSONArray("folders").put(JSONObject().put("id", 1).put("key", "Work/A").put("name", "A"))
+        owner.model.javaClass.getDeclaredMethod("update", List::class.java).apply { isAccessible = true }
+            .invoke(owner.model, listOf(mailbox.getJSONObject("draftOwner")))
+        owner.model.page.value = mailbox
+        owner.model.settingsIndex = 0
+        owner.serverSettings()
+        layout(owner)
+        val choice = views(owner.window.decorView).filterIsInstance<NativeSettingsRow>()
+            .single { it.isShown && it.titleView.text.toString() == "Folders" }
+        assertTrue(choice.performClick())
+        layout(owner)
+        val rows = views(owner.window.decorView).filterIsInstance<smallthingz.ui.components.NativeToggleRow>()
+            .filter { it.isShown }.toList()
+        assertEquals(2, rows.size)
+        assertFalse(rows.first().isEnabled)
+        val prefs = MailAccountPreferences(owner, "fixture.invalid", "one")
+        assertTrue("initially visible", prefs.hiddenFolders.isEmpty())
+        assertTrue("initially checked", ReflectionHelpers.getField<Boolean>(rows.last(), "rowChecked"))
+        assertTrue(rows.last().performClick())
+        settle()
+        assertFalse("unchecked after tap", ReflectionHelpers.getField<Boolean>(rows.last(), "rowChecked"))
+        assertEquals("activity preferences", setOf(UnifiedFolders.digest("Work/A")), prefs.hiddenFolders)
+        assertEquals(setOf(UnifiedFolders.digest("Work/A")), owner.model.hiddenFolders("fixture.invalid", "one"))
+        assertTrue(rows.last().performClick())
+        settle()
+        assertTrue(owner.model.hiddenFolders("fixture.invalid", "one").isEmpty())
+    }
+
+    @Test fun unifiedHeadingOpensFolderChoices() = mounted(focused = true) { owner ->
+        val view = unified(listOf("one"), listOf("message" to 0))
+            .put("unifiedFolder", "sent").put("folder", 1)
+            .put("folders", JSONArray().put(JSONObject().put("key", "inbox").put("name", "Inbox"))
+                .put(JSONObject().put("key", "sent").put("name", "Sent")))
+        owner.model.page.value = view
+        layout(owner)
+        val anchor = ReflectionHelpers.getField<View>(owner.toolbar, "headingHost")
+        assertTrue(anchor.contentDescription.toString().contains("Unified Sent"))
+        assertTrue(anchor.performClick())
+        layout(owner)
+        val options = views(owner.window.decorView).filterIsInstance<smallthingz.ui.components.NativeDropdown<*>>()
+            .map { ReflectionHelpers.getField<CharSequence?>(it, "optionAccessibilityLabel")?.toString() }.toSet()
+        assertTrue(options.containsAll(listOf("Inbox", "Sent")))
+    }
+
     @Test fun unifiedSelectionTracksBothOwnersThroughReordering() = mounted { owner ->
         val original = unified(listOf("one", "two"), listOf("same" to 0, "same" to 1, "other" to 1))
         owner.model.page.value = original
@@ -172,9 +219,15 @@ class MailScrollAnchorTest {
         val set=ValueAnimator::class.java.getDeclaredMethod("setDurationScale",Float::class.javaPrimitiveType).apply{isAccessible=true}
         val get=ValueAnimator::class.java.getDeclaredMethod("getDurationScale").apply{isAccessible=true}
         val old=get.invoke(null) as Float; set.invoke(null,0f)
-        val controller=Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        val controller = Robolectric.buildActivity(MainActivity::class.java)
+        // AndroidViewModelFactory.getInstance can retain a previous Robolectric Application.
+        val activity = controller.get()
+        val factory = ViewModelProvider.AndroidViewModelFactory(RuntimeEnvironment.getApplication())
+        ViewModelProvider(activity.viewModelStore, factory)[MailModel::class.java]
+        controller.setup().visible()
         try {
             val owner = controller.get()
+            assertSame(owner.applicationContext, owner.model.getApplication<android.app.Application>())
             if (focused) {
                 controller.windowFocusChanged(true)
                 // Robolectric leaves the attached, focused window marked GONE without a compositor.

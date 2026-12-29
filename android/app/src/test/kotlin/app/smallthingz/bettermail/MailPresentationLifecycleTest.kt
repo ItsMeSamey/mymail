@@ -38,8 +38,10 @@ class MailPresentationLifecycleTest {
         prefs.set("left", prefs.left); prefs.set("right", prefs.right)
         assertFalse("same effective default", stored.contains("preview"))
         assertFalse(stored.contains("font")); assertFalse(stored.contains("left")); assertFalse(stored.contains("right"))
+        prefs.set("lines", 2)
+        assertFalse(stored.contains("lines"))
         stored.edit().putBoolean("preview", false).putInt("lines", 0).apply()
-        assertEquals(1, prefs.previewLines)
+        assertEquals(0, prefs.previewLines)
     }
 
     @Test fun accountRowsOpenManualServerFormsWithoutPrefillingPasswords() = mounted { owner ->
@@ -114,15 +116,30 @@ class MailPresentationLifecycleTest {
             val rows = views(settings).filterIsInstance<NativeSettingsRow>().filter { it.isShown }.toList()
             val titles = rows.map { it.titleView.text.toString() }
             assertFalse("Show message preview" in titles)
-            assertEquals(listOf("Message text size", "Show senders as", "Swipe left", "Swipe right", "Connections", "Storage", "Backup"), titles)
+            assertEquals(listOf("Message text size", "Message list", "Show senders as", "Swipe left", "Swipe right", "Connections", "Storage", "Backup"), titles)
             assertTrue(rows.all { it.parent === rows.first().parent })
-            assertEquals(listOf("100%", "Names", "Move to Trash", "Select"), rows.take(4).map { it.valueView.text.toString() })
+            assertEquals(listOf("100%", "2 lines", "Names", "Move to Trash", "Select"), rows.take(5).map { it.valueView.text.toString() })
             owner.mailbox(); layout(owner)
             assertSame(adapter,list.adapter)
             assertSame("unrelated settings do not destroy renderer owner",reader,field<MessageReader?>(owner,"web"))
             assertEquals(anchor,list.firstVisiblePosition); assertEquals(top,list.getChildAt(0).top)
             assertEquals(0,notifications)
         } finally { adapter.unregisterDataSetObserver(observer) }
+    }
+
+    @Test fun previewIsASeparateThirdLineOnlyWhenEnabled() = mounted { owner ->
+        val (list, _) = mailboxWithRetainedReader(owner)
+        val before = list.getChildAt(0)
+        val ids = smallthingz.ui.R.id.message_list_preview
+        assertNull(before.findViewById<View>(ids))
+        owner.settings(); layout(owner)
+        owner.mailSettings.set("lines", 3)
+        owner.mailbox(); layout(owner)
+        val after = list.getChildAt(0)
+        val subject = after.findViewById<TextView>(smallthingz.ui.R.id.message_list_second_line)
+        assertEquals("Subject 0", subject.text.toString())
+        assertEquals("Synthetic preview 0", after.findViewById<TextView>(ids).text.toString())
+        assertTrue(after.height > before.height)
     }
 
     @Test fun actualSwipeChangeRebindsRecipeWithoutLosingSelectionOrScroll() = mounted { owner ->
@@ -136,7 +153,7 @@ class MailPresentationLifecycleTest {
         val anchor=list.firstVisiblePosition; val top=list.getChildAt(0).top
         assertTrue(anchor>0)
         val before=list.getChildAt(0) as NativeMessageItemView
-        assertTrue(field<Boolean>(before,"previewLinesEnabled"))
+        assertFalse(field<Boolean>(before,"previewLinesEnabled"))
         owner.settings(); layout(owner)
         owner.mailSettings.set("right", 3)
         owner.mailbox(); layout(owner)
@@ -145,7 +162,7 @@ class MailPresentationLifecycleTest {
         assertEquals(setOf(selectedId),selection)
         assertEquals(anchor,list.firstVisiblePosition); assertEquals(top,list.getChildAt(0).top)
         val after=list.getChildAt(0) as NativeMessageItemView
-        assertTrue(field<Boolean>(after,"previewLinesEnabled")); assertNotSame(before,after)
+        assertFalse(field<Boolean>(after,"previewLinesEnabled")); assertNotSame(before,after)
         // A gesture-only change must invalidate the old row callback recipe,
         // while retaining the visible reader and the same list owner.
         val previous=snapshot(owner)

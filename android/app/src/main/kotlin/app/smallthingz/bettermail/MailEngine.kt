@@ -41,6 +41,23 @@ internal object MailEngine {
     @JvmStatic external fun credentials(): String
 }
 
+/** A switch is a read. Updated accounts retain their place, new accounts append. */
+internal fun orderedAccounts(records: List<JSONObject>, before: Any?, login: JSONObject): List<JSONObject> {
+    if (login === before && records.any { it === login }) return records
+    val slots = records.indices.filter { i ->
+        val item = records[i]
+        item === before || item.optString("user") == login.optString("user") && item.optString("host") == login.optString("host")
+    }
+    if (slots.isEmpty()) return records + login
+    return records.mapIndexedNotNull { i, item ->
+        when {
+            i == slots.first() -> login
+            i in slots -> null
+            else -> item
+        }
+    }
+}
+
 internal class MailModel @JvmOverloads constructor(
     app: Application,
     private val cachePage: (JSONObject) -> JSONObject = { CachedMailNavigation.local(it) },
@@ -247,8 +264,38 @@ internal class MailModel @JvmOverloads constructor(
         if (preview == null) page.value = view else backgroundPage = view
     }
 
-    private fun accountIds(items: List<JSONObject> = records) =
-        JSONArray(items.map { if (it.has("pending")) JSONObject.NULL else identity(it) })
+    fun hiddenFolders(host: String, user: String) =
+        MailAccountPreferences(getApplication<Application>(), host, user).hiddenFolders
+
+    private fun accountIds(items: List<JSONObject> = records) = JSONArray(items.map { record ->
+        if (record.has("pending")) JSONObject.NULL else identity(record).apply {
+            val hidden = hiddenFolders(getString("host"), getString("user"))
+            if (hidden.isNotEmpty()) put("hiddenFolders", JSONArray(hidden.toList()))
+        }
+    })
+
+    suspend fun settingsFolders(index: Int): List<JSONObject> {
+        val record = records.getOrNull(index)?.takeUnless { it.has("pending") } ?: return emptyList()
+        val target = owner(record) ?: return emptyList()
+        val view = page.value
+        fun folders(unified: JSONObject) = unified.optJSONArray("accountCounts")?.objects()
+            ?.singleOrNull { owner(it.optJSONObject("owner")) == target }?.optJSONArray("folders")
+        val current = if (view.optBoolean("unified")) folders(view)
+            else view.optJSONArray("folders").takeIf { owner(view.optJSONObject("draftOwner")) == target }
+        if (current != null) return current.objects()
+        val ids = JSONArray().put(identity(record))
+        val result = withContext(CachedMailNavigation.dispatcher) {
+            cachePage(UnifiedFolders.request(directory, ids, UnifiedFolders.INBOX))
+        }
+        if (owner(records.getOrNull(index)) != target) return emptyList()
+        return folders(result)?.objects().orEmpty()
+    }
+
+    fun folderPreferencesChanged() {
+        val current = page.value
+        if (reading || draft != null || !MailEngine.available) return
+        if (current.optBoolean("unified")) openUnified(UnifiedFolders.current(current))
+    }
 
     private fun openPreview(target: CachedMailNavigation, origin: JSONObject? = null) {
         if (polling || oauthLease != null || draft != null || route.isNotEmpty()) return
@@ -293,6 +340,7 @@ internal class MailModel @JvmOverloads constructor(
         val owner = target.owner
         val read = foreground && reading && target.key != null
         viewModelScope.launch {
+            var opened: JSONObject? = null
             try {
                 if (owner != null) checkNotNull(UnifiedMailboxRoute.currentRecord(records, owner))
                 val lease = if (owner == null) null else AtomicReference<NativeMailboxEpoch.Lease?>()
@@ -306,6 +354,7 @@ internal class MailModel @JvmOverloads constructor(
                     backgroundPage = null
                     preference.edit().putBoolean("unified", owner == null || fromUnified).apply()
                     page.value = snapshot
+                    if (target.fillMissing && owner == null) opened = snapshot
                     if (read && reading && snapshot.optJSONArray("rows")?.optJSONObject(snapshot.optInt("selected"))?.opt("read") == false) {
                         syncRead(snapshot, JSONObject().put("action", "read").put("folder", snapshot.getInt("folder"))
                             .put("id", snapshot.getInt("selected")).put("key", target.key), target.route, lease)
@@ -324,6 +373,7 @@ internal class MailModel @JvmOverloads constructor(
                 }
                 error("Cached mailbox changed. Open the account again.")
             } finally { finishOperation() }
+            opened?.let(::fetchMissing)
         }
     }
 
@@ -476,6 +526,7 @@ internal class MailModel @JvmOverloads constructor(
         try {
             val owners = records.filterNot { it.has("pending") }.mapNotNull(::owner)
             if (owners.isEmpty()) return false
+            val visibleBefore = owners.map { hiddenFolders(it.first, it.second) }
             val changed = withContext(Dispatchers.IO) {
                 val settings = vault.syncSettings() ?: return@withContext false
                 if (settings.account.isBlank()) return@withContext false
@@ -485,7 +536,10 @@ internal class MailModel @JvmOverloads constructor(
                 if (identity.account != settings.account) return@withContext false
                 provider.syncPreferences(context, identity, owners)
             }
-            if (changed) scheduleAutoRefresh()
+            if (changed) {
+                scheduleAutoRefresh()
+                if (visibleBefore != owners.map { hiddenFolders(it.first, it.second) }) folderPreferencesChanged()
+            }
             return changed
         } catch (cancel: CancellationException) {
             throw cancel
@@ -802,75 +856,107 @@ internal class MailModel @JvmOverloads constructor(
         return true
     }
 
-    private suspend fun merged(): JSONObject {
-        return call(JSONObject().put("action", "unified").put("id", accountIds()).put("path", directory))
-            .also { check(it.optBoolean("unified")) }
+    private suspend fun merged(folder: String): JSONObject {
+        val result = call(UnifiedFolders.request(directory, accountIds(), folder))
+        if (result.optString("error") == "Folder no longer available" && folder != UnifiedFolders.INBOX)
+            return merged(UnifiedFolders.INBOX)
+        check(UnifiedFolders.matches(result, folder))
+        return result
     }
 
-    fun unified() {
-        if (!navigationPending) return showUnified(false)
+    fun unified() = openUnified(UnifiedFolders.INBOX, fillMissing = true)
+
+    fun unifiedFolder(view: JSONObject, index: Int) {
+        if (view !== page.value || reading) return
+        val folder = UnifiedFolders.choice(view, index) ?: return error("Folder changed. Open the list again.")
+        if (folder != UnifiedFolders.current(view)) openUnified(folder, fillMissing = true)
+    }
+
+    private fun openUnified(folder: String, fillMissing: Boolean = false) {
+        if (!navigationPending) return showUnified(false, folder = folder, fillMissing = fillMissing)
         val epoch = routeEpoch
-        deferNavigation("Unified inbox") {
-            if (epoch != routeEpoch) false else { showUnified(false); true }
+        deferNavigation("Unified folder") {
+            if (epoch != routeEpoch) false else { showUnified(false, folder = folder, fillMissing = fillMissing); true }
         }
-        openPreview(CachedMailNavigation(null))
+        openPreview(CachedMailNavigation(null, folder, fillMissing = fillMissing))
         drainNavigation()
     }
+
     fun syncUnified() = showUnified(true)
     fun returnToUnified(): Boolean {
         if (!fromUnified) return false
-        unified()
+        openUnified(UnifiedFolders.current(readerOrigin))
         return true
     }
 
-    private fun showUnified(sync: Boolean, due: Set<Pair<String, String>>? = null) {
+    private fun fetchMissing(view: JSONObject) {
+        if (page.value !== view || navigationPending || route.isNotEmpty() || reading || draft != null) return
+        val missing = UnifiedFolders.missing(view)
+        if (missing.isNotEmpty()) showUnified(true, missing)
+    }
+
+    private fun showUnified(sync: Boolean, due: Set<Pair<String, String>>? = null,
+                            folder: String = UnifiedFolders.current(page.value), fillMissing: Boolean = false) {
         if (sync && navigationPending) return
-        if (mailBusy() || transfers.isNotEmpty()) {
-            val routeAtRequest = routeEpoch
-            deferNavigation(if (sync) "Unified refresh" else "Unified inbox") {
-                if (routeEpoch != routeAtRequest || sync && !page.value.optBoolean("unified")) false
-                else { showUnified(sync); true }
-            }
-            return
-        }
         beginOperation(if (sync) OperationKind.REFRESH else OperationKind.NAVIGATION)
         viewModelScope.launch {
+            var opened: JSONObject? = null
             try {
                 reading = false
                 fromUnified = false
                 active = null
-                if (!sync) publishPage(merged())
+                if (!sync) {
+                    val local = merged(folder)
+                    if (preview == null && folder != UnifiedFolders.current(page.value)) filter = ""
+                    publishPage(local)
+                    opened = local
+                }
                 preference.edit().putBoolean("unified", true).apply()
                 if (sync) for (record in records) {
                     val id = owner(record) ?: continue
                     if (record.has("pending") || due != null && id !in due) continue
                     refreshSchedule.checked(id, android.os.SystemClock.elapsedRealtime())
                     cache(record)
+                    val lease = AtomicReference<NativeMailboxEpoch.Lease?>()
                     val result = call(JSONObject().put("action", if (record.has("refresh")) "restore" else "connect")
-                        .put("id", record))
-                    if (result.optBoolean("live")) {
-                        active = record
-                        renewCredentials()
-                        active = null
-                        publishPage(merged())
-                        val warmed = call(JSONObject().put("action", "warm"))
-                        if (result.optBoolean("older") || warmed.optBoolean("largePending")) {
-                            call(JSONObject().put("action", "history-start"))
-                            downloadHistory(identity(record), if (warmed.optBoolean("largePending")) 1 else 2)
-                        }
-                    } else error(result.label("error").ifEmpty { "Could not sync account" })
+                        .put("id", record), routeLease = lease)
+                    if (!result.optBoolean("live") || owner(result.optJSONObject("draftOwner")) != id) {
+                        error(result.label("error").ifEmpty { "Could not sync account" })
+                        continue
+                    }
+                    active = record
+                    try { renewCredentials(lease) } finally { active = null }
+                    val index = UnifiedFolders.index(result, folder) ?: continue
+                    if (!UnifiedFolders.visible(result.getJSONArray("folders").getJSONObject(index),
+                            hiddenFolders(id.first, id.second))) continue
+                    val selected = if (index == result.optInt("folder", -1)) result else
+                        call(JSONObject().put("action", "folder").put("id", index), routeLease = lease, requireLease = true)
+                    if (!selected.optBoolean("live") || owner(selected.optJSONObject("draftOwner")) != id ||
+                        selected.optInt("folder", -1) != index || UnifiedFolders.index(selected, folder) != index) {
+                        error(selected.label("error").ifEmpty { "Could not sync folder" })
+                        continue
+                    }
+                    publishPage(merged(folder))
+                    val warmed = call(JSONObject().put("action", "warm"), routeLease = lease, requireLease = true)
+                    if (selected.optBoolean("older") || warmed.optBoolean("largePending")) {
+                        val history = call(JSONObject().put("action", "history-start"), routeLease = lease, requireLease = true)
+                        if (!history.has("error")) downloadHistory(identity(record), if (warmed.optBoolean("largePending")) 1 else 2)
+                    }
                 }
-                if (sync) publishPage(merged())
+                if (sync) publishPage(merged(folder))
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { error("Could not load unified inbox") }
+            catch (_: Exception) { error("Could not load unified folder") }
             finally { finishOperation() }
+            if (fillMissing) opened?.let(::fetchMissing)
         }
     }
+
+    private var composeUnifiedFolder = UnifiedFolders.INBOX
 
     fun finishUnifiedCompose() {
         viewModelScope.launch {
             busy.first { !it }
-            if (draft == null && preference.getBoolean("unified", false)) unified()
+            if (draft == null && preference.getBoolean("unified", false)) openUnified(composeUnifiedFolder)
         }
     }
 
@@ -886,6 +972,7 @@ internal class MailModel @JvmOverloads constructor(
         if (record.has("pending")) return signIn(index)
         val target = owner(record) ?: return
         val local = JSONObject().put("host", target.first).put("user", target.second)
+        composeUnifiedFolder = UnifiedFolders.current(page.value)
         open(JSONObject().put("returnUnified", true).put("composeOwner", identity(record))
             .put("localOwner", local).put("composeFrom", record.optJSONObject("smtp")?.label("from")))
         val token = draft?.getString("localCreateToken") ?: return
@@ -1016,7 +1103,8 @@ internal class MailModel @JvmOverloads constructor(
                     app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(getApplication<Application>(), remaining)
                 }
                 update(remaining)
-                if ((backgroundPage ?: page.value).optBoolean("unified")) publishPage(merged())
+                val current = backgroundPage ?: page.value
+                if (current.optBoolean("unified")) publishPage(merged(UnifiedFolders.current(current)))
             } catch (_: Exception) { error("Could not forget account") }
             finally { finishOperation() }
         }
@@ -1316,7 +1404,7 @@ internal class MailModel @JvmOverloads constructor(
                         UnifiedMailboxRoute.admit(unifiedRoute,{ records }) { source ->
                             opened = true
                             call(JSONObject().put("action", "cache").put("path", directory)
-                                .put("id", identity(source)).put("changes", JSONObject().put("inbox", true)),
+                                .put("id", identity(source)).put("changes", JSONObject().put("folderKey", unifiedRoute.source.folderKey)),
                                 adopt = false, routeLease = routeLease)
                         }
                     } catch (cancelled: CancellationException) {
@@ -1370,7 +1458,7 @@ internal class MailModel @JvmOverloads constructor(
                 if (routed && (action != "read" || !reply.has("rows"))) {
                     active = null
                     if (reply.has("rows")) {
-                        publishPage(merged())
+                        publishPage(merged(UnifiedFolders.current(current)))
                         if (reply.optBoolean("stale")) error(reply.label("status"))
                     } else events.send(reply)
                     return@launch
@@ -1474,10 +1562,7 @@ internal class MailModel @JvmOverloads constructor(
                         if (action == "oauth") {
                             val owner = checkNotNull(lease)
                             val admittedLogin = checkNotNull(login)
-                            val items = listOf(admittedLogin) + records.filterNot {
-                                it === id || (it.optString("user") == admittedLogin.optString("user") &&
-                                    it.optString("host") == admittedLogin.optString("host"))
-                            }
+                            val items = orderedAccounts(records, id, admittedLogin)
                             // Admission is already explicit. Vault persistence
                             // and exact native confirmation are one worker
                             // transaction even if the Activity/model clears.
@@ -1497,11 +1582,9 @@ internal class MailModel @JvmOverloads constructor(
                             adoptCounts(reply, freshLive = reply.optBoolean("live"))
                         } else {
                             active = login
-                            if (login != null && (action == "connect" ||
-                                records.firstOrNull() !== login && (!unifiedCompose || login !== record))) {
-                                save(listOf(login) + records.filterNot {
-                                    it === id || (it.optString("user") == login.optString("user") && it.optString("host") == login.optString("host"))
-                                }, if (action == "connect") login else null)
+                            if (login != null) {
+                                val items = orderedAccounts(records, id, login)
+                                if (items !== records) save(items, if (action == "connect") login else null)
                             }
                         }
                     } else if (action == "maildir") active = null
@@ -1726,7 +1809,7 @@ internal class MailModel @JvmOverloads constructor(
             input.put("accountCounts", true)
         val result = withContext(MailEngine.worker) {
             // Advance/check on the SAME worker immediately before page().
-            val token=MailEngine.mailboxEpoch.enter(routeLease?.get(),requireLease,changesContext=action !in setOf("warm","images","backfill","draft-sync"))
+            val token=MailEngine.mailboxEpoch.enter(routeLease?.get(),requireLease,changesContext=action !in setOf("unified","warm","images","backfill","draft-sync"))
                 ?: return@withContext JSONObject().put("routeSuperseded",true)
                     .put("error","Message or account changed. Refresh the mailbox.")
             routeLease?.set(token)

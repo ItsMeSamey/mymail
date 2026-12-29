@@ -38,6 +38,104 @@ class UnifiedMailboxRouteTest {
     private fun capture(page:JSONObject=page(),dest:Int?=null) =
         checkNotNull(UnifiedMailboxRoute.capture(page,listOf(page.getJSONArray("rows").getJSONObject(0)),dest))
 
+    private fun unifiedFolder(slot: String) = page().apply {
+        val selected = if (slot == "inbox") 0 else 1
+        put("unifiedFolder", slot).put("folder", selected).put("folders", folders("inbox", "archive"))
+        getJSONArray("accountCounts").objects().forEach { source ->
+            source.put("folder", selected).put("cached", true)
+            val actual = source.getJSONArray("folders")
+            actual.getJSONObject(0).put("unifiedFolder", "inbox")
+            actual.getJSONObject(1).put("unifiedFolder", "archive")
+            if (source.getInt("index") == 1) actual.getJSONObject(1).put("key", "Archiv")
+        }
+        getJSONArray("rows").objects().forEach { it.put("folder", selected) }
+    }
+
+    @Test fun switchingAndRenewingNeverPromoteAccounts() {
+        val records = listOf(record(a), record(b))
+        assertSame(records, orderedAccounts(records, records.last(), records.last()))
+        val renewed = record(b).put("generation", 2)
+        val rotated = orderedAccounts(records, records.last(), renewed)
+        assertSame(records.first(), rotated.first())
+        assertSame(renewed, rotated.last())
+        val third = record("mail-c.example.invalid" to "three@example.invalid")
+        assertEquals(rotated + third, orderedAccounts(rotated, third, third))
+    }
+
+    @Test fun drawerKeysAreDistinctFromProviderIndexesAndCachePaths() = runBlocking {
+        val view = unifiedFolder("archive")
+        assertEquals("inbox", UnifiedFolders.choice(view, 0))
+        assertEquals("archive", UnifiedFolders.choice(view, 1))
+        assertNull(UnifiedFolders.choice(view, 2))
+        assertEquals("Archiv", UnifiedMailboxRoute.source(view, b)?.folderKey)
+        val target = checkNotNull(CachedMailNavigation.reader(view, 0))
+        val result = target.open("/fixture", JSONArray(), true) { request ->
+            if (request.getString("action") == "cache") {
+                assertEquals("Archive", request.getJSONObject("changes").getString("folderKey"))
+                cache(a, 0)
+            } else {
+                assertEquals(0, request.getInt("folder"))
+                cache(a, 0).put("selected", request.getInt("id"))
+            }
+        }
+        assertEquals(1, result?.optInt("selected"))
+        assertNull(target.open("/fixture", JSONArray(), true) { cache(a, 1) })
+        assertNull(CachedMailNavigation(null, "archive").open("/fixture", JSONArray(), false) {
+            assertEquals("archive", it.getString("unifiedFolder"))
+            unifiedFolder("inbox")
+        })
+        val moved = checkNotNull(UnifiedMailboxRoute.batch(view, JSONArray(listOf(0)), JSONArray(listOf(uid)), 0))
+        assertEquals("INBOX", moved.destination)
+        assertEquals(1, UnifiedMailboxRoute.remap(moved, cache(a, 0))?.destination)
+        val source = view.getJSONArray("accountCounts").getJSONObject(1)
+        source.getJSONArray("folders").getJSONObject(1).put("unifiedFolder", "sent")
+        assertNull(UnifiedMailboxRoute.row(view, 0))
+    }
+
+    @Test fun missingPagesExcludeCachedAndUnavailableOwnersAndPreserveCustomCase() {
+        val view = unifiedFolder("archive")
+        val sources = view.getJSONArray("accountCounts")
+        assertTrue(UnifiedFolders.missing(view).isEmpty())
+        sources.getJSONObject(1).put("cached", false)
+        assertEquals(setOf(a), UnifiedFolders.missing(view))
+        assertNull(UnifiedMailboxRoute.row(view, 0))
+        sources.getJSONObject(0).put("cached", false).put("folder", JSONObject.NULL)
+        assertEquals(setOf(a), UnifiedFolders.missing(view))
+        sources.getJSONObject(0).put("folders", JSONObject.NULL)
+        assertEquals(setOf(a, b), UnifiedFolders.missing(view))
+        val account = cache(a)
+        val folders = account.getJSONArray("folders")
+        folders.getJSONObject(0).put("unifiedFolder", "custom:Projects/A")
+        folders.getJSONObject(1).put("unifiedFolder", "custom:Projects/a")
+        assertEquals(1, UnifiedFolders.index(account, "custom:Projects/a"))
+        assertNull(UnifiedFolders.index(account, "custom:projects/a"))
+        folders.getJSONObject(1).put("unifiedFolder", "custom:Projects/A")
+        assertNull(UnifiedFolders.index(account, "custom:Projects/A"))
+    }
+
+    @Test fun hiddenFoldersAreScopedToOneAccountAndNeverHideInbox() = runBlocking {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val prefs = MailAccountPreferences(app, a.first, a.second)
+        val archived = UnifiedFolders.digest("Archive")
+        assertEquals("66f4804ee23ddc092d1bae43cb88186aa541187fff7c1cc8a4aa17e59a9f4123", archived)
+        assertNotEquals(archived, UnifiedFolders.digest("archive"))
+        prefs.hiddenFolders = setOf(archived, UnifiedFolders.digest("INBOX"))
+        try {
+            val folders = cache(a).getJSONArray("folders")
+            assertFalse(UnifiedFolders.visible(folders.getJSONObject(0), prefs.hiddenFolders))
+            assertTrue(UnifiedFolders.visible(folders.getJSONObject(1), prefs.hiddenFolders))
+            var request: JSONObject? = null
+            val model = MailModel(app) { request = it; unifiedFolder("inbox") }
+            assertTrue(model.restoreCachedInbox(listOf(record(a), record(b))))
+            val ids = checkNotNull(request).getJSONArray("id")
+            val hidden = ids.getJSONObject(0).getJSONArray("hiddenFolders")
+            assertTrue((0 until hidden.length()).any { hidden.getString(it) == archived })
+            assertFalse(ids.getJSONObject(1).has("hiddenFolders"))
+            assertFalse(ids.toString().contains("syntheticMarker"))
+            assertEquals("Archiv", model.settingsFolders(1)[1].getString("key"))
+        } finally { prefs.clear() }
+    }
+
     @Test fun originalPageOwnerNotMutableIndexAndExactDestinationRemap() = runBlocking {
         val original = page(aIndex=0,bIndex=1)
         val route = capture(original,1)
@@ -233,7 +331,7 @@ class UnifiedMailboxRouteTest {
                 when (request.getString("action")) {
                     "cache" -> cache(checkNotNull(UnifiedMailboxRoute.owner(request.getJSONObject("id"))))
                     "read" -> cache(b).put("selected", request.getInt("id")).put("body", "Local body")
-                    "unified" -> page()
+                    "unified" -> unifiedFolder(request.getString("unifiedFolder"))
                     else -> error("Network action on local thread")
                 }
             }
@@ -264,6 +362,13 @@ class UnifiedMailboxRouteTest {
             assertEquals(setOf(-1 to uid), model.hidden.value)
             model.unified()
             awaitPage { it.optBoolean("unified") }
+            assertEquals(setOf(1 to uid), model.hidden.value)
+            val inbox = model.page.value
+            model.unifiedFolder(inbox, 1)
+            awaitPage { it.optString("unifiedFolder") == "archive" }
+            assertTrue(model.hidden.value.isEmpty()) // Same account and UID, different folder.
+            model.unifiedFolder(model.page.value, 0)
+            awaitPage { it.optString("unifiedFolder") == "inbox" }
             assertEquals(setOf(1 to uid), model.hidden.value)
             undo()
             assertTrue(model.hidden.value.isEmpty())

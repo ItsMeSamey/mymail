@@ -2,6 +2,9 @@ package app.smallthingz.bettermail
 
 import android.animation.ValueAnimator
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -13,6 +16,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import smallthingz.ui.common.ControlTheme
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeSettingsRow
@@ -24,6 +28,40 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class WindowThemeOwnershipTest {
+    @Test @Config(qualifiers = "w360dp-h640dp-night-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun darkWindowAndControlsHaveSolidBackdrops() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        try {
+            val owner = controller.get()
+            settle()
+            assertTrue(owner.dark)
+            assertEquals(Color.BLACK, owner.palette.background)
+            val root = owner.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+            for (background in listOf(root.background, owner.toolbar.background)) {
+                val bitmap = Bitmap.createBitmap(256, 48, Bitmap.Config.ARGB_8888)
+                val bounds = background.copyBounds()
+                background.setBounds(0, 0, bitmap.width, bitmap.height)
+                try { background.draw(Canvas(bitmap)) } finally { background.bounds = bounds }
+                val pixels = IntArray(bitmap.width * bitmap.height)
+                bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                assertTrue("uniform black surface", pixels.all { it == Color.BLACK })
+            }
+            val connect = button(owner, "getConnect")
+            val label = connect.label
+            assertEquals("Add account", label.getText().toString())
+            val ink = Bitmap.createBitmap(label.width, label.height, Bitmap.Config.ARGB_8888)
+            label.draw(Canvas(ink))
+            val coverage = (0 until ink.height).map { y ->
+                (0 until ink.width).count { x -> Color.alpha(ink.getPixel(x, y)) > 0 }
+            }
+            assertTrue("label painted", coverage.any { it > 0 })
+            assertTrue("no strip behind label", coverage.all { it < ink.width })
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test fun oneConfiguredWindowSnapshotOwnsActualButtonsAndRecreatesWithModel() {
         val setScale = ValueAnimator::class.java.getDeclaredMethod("setDurationScale", Float::class.javaPrimitiveType)
             .apply { isAccessible = true }

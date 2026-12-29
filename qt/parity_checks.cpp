@@ -831,6 +831,36 @@ int main(int argc, char **argv) {
     settings.applyPreferences({{key, 0}, {"textSize", 125}, {"unknown", "ignored"}}, accounts);
     if (settings.refreshMinutes(ownerA) != 0 || settings.refreshMinutes(ownerB) != 1 ||
         settings.textPercent() != 125 || changes != 1 || settings.preferences(accounts).contains("unknown")) return 31;
+    auto *lines = settings.findChild<QComboBox *>("mailMessageLines");
+    if (!lines || settings.messageLines() != 2 || settings.preferences(accounts).contains("lines")) return 31;
+    int lineLayouts = 0;
+    settings.onListChange = [&](bool, bool layout) { if (layout) ++lineLayouts; };
+    lines->setCurrentIndex(1);
+    if (settings.messageLines() != 3 || settings.preferences(accounts)["lines"] != 3 || changes != 2) return 31;
+    settings.applyPreferences({{"lines", 4}}, accounts);
+    if (settings.messageLines() != 3) return 31;
+    settings.applyPreferences({{"lines", 2}}, accounts);
+    if (settings.messageLines() != 2 || changes != 2 || lineLayouts != 2) return 31;
+    settings.onListChange = {};
+    std::puts("SETTINGS_MESSAGE_LINES PASS");
+    const QJsonObject inboxFolder{{"name", "Inbox"}, {"key", "INBOX"}};
+    const QJsonObject customFolder{{"name", "Work"}, {"key", "Folder/Work"}};
+    const QJsonArray accountFolders{QJsonObject{{"owner", ownerA}, {"folders", QJsonArray{inboxFolder, customFolder}}}};
+    settings.setAccounts(accountFolders);
+    auto *checklist = settings.findChild<QListWidget *>("mailVisibleFolders");
+    if (!checklist || checklist->count() != 2 || checklist->item(0)->flags().testFlag(Qt::ItemIsEnabled)) return 31;
+    const auto folderKey = "folders." + key.mid(8);
+    const QJsonArray hiddenIds{QString::fromLatin1(QCryptographicHash::hash("Folder/Work", QCryptographicHash::Sha256).toHex())};
+    checklist->item(1)->setCheckState(Qt::Unchecked);
+    if (changes != 3 || settings.folderVisible(ownerA, customFolder) || !settings.folderVisible(ownerB, customFolder) ||
+        settings.hiddenFolders({}).value(folderKey) != hiddenIds || settings.preferences({}).contains(folderKey) ||
+        settings.preferences(accounts).value(folderKey) != hiddenIds) return 31;
+    checklist->item(1)->setCheckState(Qt::Checked);
+    if (changes != 4 || settings.preferences(accounts).value(folderKey) != QJsonArray{}) return 31;
+    settings.applyPreferences({{folderKey, hiddenIds}}, accounts);
+    if (changes != 4 || checklist->item(1)->checkState() != Qt::Unchecked) return 31;
+    settings.setAccounts(accounts);
+    std::puts("SETTINGS_VISIBLE_FOLDERS PASS");
     auto *nav = settings.findChild<QListWidget *>("mailSettingsNavigation");
     auto *compact = settings.findChild<QComboBox *>("mailSettingsCompactNavigation");
     auto *sections = settings.findChild<QStackedWidget *>("mailSettingsPages");

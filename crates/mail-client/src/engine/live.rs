@@ -271,12 +271,14 @@ pub(crate) fn route(
         account.refresh_account_counts();
     }
     let counts = account.counts;
-    let folders: Vec<_> = account
+    let mut folders: Vec<_> = account
         .folders
         .iter()
         .enumerate()
-        .map(|(id, f)| json!({"id":id,"key":f.id,"name":f.name,"unread":f.unread}))
+        .map(|(id, f)| json!({"id":id,"key":f.id,"name":f.name,"unread":f.unread,
+            "role":account.folder_roles.get(&f.id)}))
         .collect();
+    crate::cache::label_folders(&mut folders);
     let rows=account.rows.iter().enumerate().map(|(id,row)|{
         let sender=row.from.first().map(|a|a.name.as_ref().filter(|s|!s.is_empty()).unwrap_or(&a.email));
         let key=account.row_key(id).ok_or("Mailbox returned an ambiguous message identity")?;

@@ -1,0 +1,272 @@
+use super::*;
+
+const STANDARD: &[(&str, &str)] = &[
+    ("inbox", "Inbox"),
+    ("starred", "Starred"),
+    ("important", "Important"),
+    ("drafts", "Drafts"),
+    ("sent", "Sent"),
+    ("archive", "Archive"),
+    ("all", "All Mail"),
+    ("spam", "Spam"),
+    ("trash", "Trash"),
+];
+
+fn role(folder: &Value) -> Option<&'static str> {
+    let name = folder["name"].as_str()?.trim().to_ascii_lowercase();
+    if name == "inbox" {
+        return Some("inbox");
+    }
+    if let Some((key, _)) = STANDARD.iter().find(|(key, _)| folder["role"] == *key) {
+        return Some(key);
+    }
+    let base = name
+        .strip_prefix("[gmail]/")
+        .or_else(|| name.strip_prefix("[google mail]/"))
+        .unwrap_or(&name);
+    Some(match base {
+        "sent" | "sent mail" | "sent items" | "sent messages" => "sent",
+        "drafts" | "draft" => "drafts",
+        "trash" | "deleted items" | "bin" | "deleted messages" => "trash",
+        "junk" | "junk e-mail" | "spam" | "junk email" => "spam",
+        "archive" | "archives" => "archive",
+        "flagged" | "starred" => "starred",
+        "important" => "important",
+        "all mail" => "all",
+        _ => return None,
+    })
+}
+
+// A unified slot takes one folder per account. Prefer the declared role
+// and keep other similarly named folders accessible by their exact keys.
+pub(crate) fn label_folders(folders: &mut [Value]) {
+    let mut chosen = std::collections::BTreeMap::new();
+    for (i, f) in folders.iter().enumerate() {
+        let Some(key) = role(f) else { continue };
+        let rank = if f["role"] == key { 0 } else { 1 };
+        let target = chosen.entry(key).or_insert((rank, i));
+        if rank < target.0 {
+            *target = (rank, i);
+        }
+    }
+    for (i, f) in folders.iter_mut().enumerate() {
+        let Some(raw) = f["key"].as_str() else {
+            continue;
+        };
+        f["unifiedFolder"] = match role(f).filter(|key| chosen[key].1 == i) {
+            Some(key) => json!(key),
+            None => json!(format!("custom:{raw}")),
+        };
+    }
+}
+
+fn metadata(dir: &Path, id: &Value) -> Option<Value> {
+    let mut page = json_file(&dir.join("page"))?;
+    if page["owner"] != *id || !page["rows"].is_array() {
+        return None;
+    }
+    label_folders(page["folders"].as_array_mut()?);
+    Some(page)
+}
+
+fn page_at(dir: &Path, id: &Value, mut latest: Value, index: usize, number: u32) -> Option<Value> {
+    let key = latest["folders"][index]["key"].as_str()?;
+    if latest.get("revision").is_some()
+        || latest["folder"] != index
+        || latest["number"].as_u64().unwrap_or(1) != u64::from(number)
+    {
+        let mut page = stored_page(dir, id, key, number).or_else(|| {
+            (number != 1)
+                .then(|| stored_page(dir, id, key, 1))
+                .flatten()
+        })?;
+        page["folders"] = latest["folders"].take();
+        page["folder"] = json!(index);
+        page["accountCounts"] = latest["accountCounts"].take();
+        latest = page;
+    }
+    Some(latest)
+}
+
+pub(super) fn snapshot(dir: &Path, id: &Value, inbox: bool, exact: Option<&str>) -> Option<Value> {
+    let latest = metadata(dir, id)?;
+    let (index, number) = if inbox || exact.is_some() {
+        let index = latest["folders"]
+            .as_array()?
+            .iter()
+            .position(|f| match exact {
+                Some(key) => f["key"] == key,
+                None => f["unifiedFolder"] == "inbox",
+            })?;
+        (index, 1)
+    } else if latest.get("revision").is_some() {
+        (
+            latest["folder"].as_u64()? as usize,
+            u32::try_from(latest["number"].as_u64()?).ok()?,
+        )
+    } else {
+        return Some(latest);
+    };
+    page_at(dir, id, latest, index, number)
+}
+pub fn unified(request: &Value) -> Result<Value, &'static str> {
+    let root = cache_root(request)?;
+    let accounts = request["id"].as_array().ok_or("Missing accounts")?;
+    let mut rows = Vec::new();
+    let mut account_counts = Vec::new();
+    let selected = request["unifiedFolder"].as_str().unwrap_or("inbox");
+    let mut available =
+        std::collections::BTreeMap::from([("inbox".to_owned(), "Inbox".to_owned())]);
+    for (index, record) in accounts.iter().enumerate() {
+        let Some(id) = account(record) else { continue };
+        let directory = root.join(key(&id));
+        let latest = metadata(&directory, &id).unwrap_or_default();
+        let hidden: std::collections::BTreeSet<_> = record["hiddenFolders"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let mut source_index = None;
+        if let Some(folders) = latest["folders"].as_array() {
+            for (i, f) in folders.iter().enumerate() {
+                let Some(slot) = f["unifiedFolder"].as_str() else {
+                    continue;
+                };
+                if slot != "inbox" && !hidden.is_empty() {
+                    use sha2::{Digest, Sha256};
+                    let raw = f["key"].as_str().unwrap_or_default();
+                    if hidden.contains(format!("{:x}", Sha256::digest(raw)).as_str()) {
+                        continue;
+                    }
+                }
+                available
+                    .entry(slot.to_owned())
+                    .or_insert_with(|| f["name"].as_str().unwrap_or(slot).to_owned());
+                if slot == selected {
+                    source_index = Some(i);
+                }
+            }
+        }
+        let mut entry = json!({"index":index,"owner":{"host":id[0],"user":id[1]},"counts":latest["accountCounts"],
+            "folders":latest["folders"],"folder":source_index});
+        let page = source_index.and_then(|i| page_at(&directory, &id, latest, i, 1));
+        entry["cached"] = json!(page.is_some());
+        account_counts.push(entry);
+        let Some(mut page) = page else {
+            continue;
+        };
+        let folder = page["folder"].take();
+        if let Value::Array(mut source) = page["rows"].take() {
+            source.retain(|row| row["id"].is_u64() && row["key"].is_string());
+            for row in &mut source {
+                row["sourceId"] = row["id"].take();
+                row["folder"] = folder.clone();
+                row["accountIndex"] = json!(index);
+            }
+            rows.append(&mut source);
+        }
+    }
+    rows.sort_by_key(|row| std::cmp::Reverse(row["date"].as_i64()));
+    for (id, row) in rows.iter_mut().enumerate() {
+        row["id"] = json!(id);
+    }
+    let unread = rows.iter().filter(|row| row["read"] == false).count();
+    let server_unread = (!account_counts.is_empty())
+        .then(|| {
+            account_counts.iter().try_fold(0u64, |sum, entry| {
+                let counts = &entry["counts"];
+                if counts["scope"] != "inbox-and-declared-starred"
+                    || !counts["observedAtMillis"].is_u64()
+                {
+                    return None;
+                }
+                sum.checked_add(counts["unread"].as_u64()?)
+            })
+        })
+        .flatten();
+    let mut folders = Vec::new();
+    for &(key, name) in STANDARD {
+        if available.remove(key).is_some() {
+            folders.push(json!({"id":folders.len(),"key":key,"name":name}));
+        }
+    }
+    for (key, name) in available {
+        folders.push(json!({"id":folders.len(),"key":key,"name":name}));
+    }
+    let index = folders
+        .iter()
+        .position(|f| f["key"] == selected)
+        .ok_or("Folder no longer available")?;
+    let count = if selected == "inbox" {
+        server_unread
+    } else {
+        None
+    };
+    Ok(
+        json!({"unified":true,"unifiedFolder":selected,"folders":folders,"folder":index,"rows":rows,
+        "unread":count,"unreadOnPage":unread,"accountCounts":account_counts}),
+    )
+}
+
+#[test]
+fn unified_folders_keep_provider_paths_and_account_visibility() {
+    use sha2::{Digest, Sha256};
+    let root = std::env::temp_dir().join(format!("unified-folders-{}", std::process::id()));
+    let mut owners = Vec::new();
+    for (i, sent) in ["[Gmail]/Sent Mail", "Envoyés"].into_iter().enumerate() {
+        let user = format!("owner{i}");
+        let id = identity("example.org", &user);
+        let dir = root.join("bettermail-v1").join(key(&id));
+        fs::create_dir_all(&dir).unwrap();
+        let mut folders = vec![
+            json!({"key":"INBOX","name":"Inbox"}),
+            json!({"key":sent,"name":sent}),
+            json!({"key":"Expenses","name":"Expenses"}),
+        ];
+        if i == 1 {
+            folders[1]["role"] = json!("sent");
+            folders.insert(0, json!({"name":"Sent","key":"Sent"}));
+        }
+        let page = json!({"owner":id,"folders":folders,"folder":1+i,"number":1,"cached":true,
+            "rows":[{"key":"imap:8:5","id":0,"subject":user,"date":i}]});
+        write(&dir.join("page"), page.to_string().as_bytes()).unwrap();
+        owners.push(json!({"host":"example.org","user":user}));
+    }
+    let mut req = json!({"path":root,"id":owners,"unifiedFolder":"sent"});
+    let view = unified(&req).unwrap();
+    assert_eq!(view["rows"].as_array().unwrap().len(), 2);
+    assert_eq!(view["rows"][0]["folder"], 2);
+    assert_eq!(view["rows"][1]["folder"], 1);
+    assert_eq!(
+        view["accountCounts"][1]["folders"][0]["unifiedFolder"],
+        "custom:Sent"
+    );
+    assert_eq!(
+        view["accountCounts"][1]["folders"][2]["unifiedFolder"],
+        "sent"
+    );
+    let mut cache = Cache::default();
+    let exact = cache
+        .open(&json!({"path":root,"id":owners[1],"changes":{"folderKey":"Envoyés"}}))
+        .unwrap();
+    assert_eq!(exact["rows"][0]["subject"], "owner1");
+    assert_eq!(exact["folder"], 2);
+    assert_eq!(
+        cache
+            .open(&json!({"path":root,"id":owners[1],"changes":{"folderKey":"Envoyes"}}))
+            .unwrap()["empty"],
+        true
+    );
+    req["id"][1]["hiddenFolders"] = json!([format!("{:x}", Sha256::digest("Envoyés"))]);
+    let filtered = unified(&req).unwrap();
+    assert_eq!(filtered["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(filtered["rows"][0]["subject"], "owner0");
+    assert!(filtered["accountCounts"][1]["folder"].is_null());
+    req["unifiedFolder"] = json!("custom:Expenses");
+    let uncached = unified(&req).unwrap();
+    assert_eq!(uncached["accountCounts"][0]["cached"], false);
+    assert_eq!(uncached["accountCounts"][0]["folder"], 2);
+    assert!(uncached["rows"].as_array().unwrap().is_empty());
+    fs::remove_dir_all(root).unwrap();
+}

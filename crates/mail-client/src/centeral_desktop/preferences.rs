@@ -6,6 +6,13 @@ fn valid(key: &str, value: &Value) -> bool {
     match key {
         "theme" => matches!(value.as_i64(), Some(-1 | 1 | 2)),
         "names" => value.is_boolean(),
+        "lines" => matches!(value.as_i64(), Some(2 | 3)),
+        _ if key.starts_with("folders.") => {
+            valid(&key.replacen("folders.", "refresh.", 1), &json!(0))
+                && value.as_array().is_some_and(|ids| {
+                    ids.len() <= 480 && ids.iter().all(|id| id.as_str().is_some_and(account))
+                })
+        }
         "textSize" => matches!(value.as_i64(), Some(80..=160)),
         _ => key.strip_prefix("refresh.").is_some_and(|id| {
             use base64::Engine;
@@ -27,6 +34,21 @@ fn choose<'a>(local: &'a Value, previous: &Value, remote: &'a Value) -> &'a Valu
     }
 }
 
+// Merge additions and removals against the last common set, so unrelated
+// folder choices made while offline survive either device reconnecting first.
+fn merge_hidden(local: &Value, previous: &Value, remote: &Value) -> Option<Value> {
+    fn keys(value: &Value) -> Option<std::collections::BTreeSet<&str>> {
+        value.as_array()?.iter().map(Value::as_str).collect()
+    }
+    let (a, b, c) = (keys(local)?, keys(previous)?, keys(remote)?);
+    let mut result = c;
+    for removed in b.difference(&a) {
+        result.remove(removed);
+    }
+    result.extend(a.difference(&b));
+    Some(json!(result))
+}
+
 impl DesktopCenteral {
     pub(crate) fn sync_preferences(&self, request: &Value) -> Result<Value, &'static str> {
         let check = || {
@@ -40,7 +62,7 @@ impl DesktopCenteral {
         };
         let keys = request["keys"]
             .as_array()
-            .filter(|v| v.len() <= 67)
+            .filter(|v| v.len() <= 132)
             .ok_or(BAD)?;
         check()?;
         data(
@@ -54,7 +76,10 @@ impl DesktopCenteral {
         let mut values = json!({});
         for item in keys {
             let key = item.as_str().ok_or(BAD)?;
-            if !matches!(key, "theme" | "names" | "textSize") && !valid(key, &json!(0)) {
+            if !matches!(key, "theme" | "names" | "textSize" | "lines")
+                && !valid(key, &json!(0))
+                && !valid(key, &json!([]))
+            {
                 return Err(BAD);
             }
             check()?;
@@ -64,7 +89,7 @@ impl DesktopCenteral {
                 Value::Null => Value::Null,
                 bytes => {
                     let bytes: Vec<u8> = serde_json::from_value(bytes.clone()).map_err(|_| BAD)?;
-                    if bytes.len() > 5 {
+                    if bytes.len() > 32768 {
                         continue;
                     }
                     match serde_json::from_slice(&bytes) {
@@ -73,7 +98,17 @@ impl DesktopCenteral {
                     }
                 }
             };
-            let value = choose(&request["local"][key], &request["previous"][key], &remote);
+            let local = &request["local"][key];
+            let previous = &request["previous"][key];
+            let merged = if key.starts_with("folders.") && valid(key, local) && valid(key, previous)
+            {
+                merge_hidden(local, previous, &remote)
+            } else {
+                None
+            };
+            let value = merged
+                .as_ref()
+                .unwrap_or_else(|| choose(local, previous, &remote));
             if !valid(key, value) {
                 continue;
             }
@@ -106,4 +141,18 @@ fn preference_changes_are_scoped_and_validated() {
     ));
     assert!(!valid("textSize", &json!(161)) && !valid("refresh.bad", &json!(1)));
     assert!(!valid("theme", &json!("1")) && !valid("server", &json!("example.org")));
+}
+
+#[test]
+fn divergent_folder_preferences_preserve_edits_on_both_devices() {
+    assert_eq!(
+        merge_hidden(&json!(["new"]), &json!(["old"]), &json!(["old", "remote"])),
+        Some(json!(["new", "remote"]))
+    );
+    assert!(valid("lines", &json!(2)) && valid("lines", &json!(3)) && !valid("lines", &json!(4)));
+    assert!(valid(
+        "folders.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        &json!(["0".repeat(64)])
+    ));
+    assert!(!valid("folders.bad", &json!([])));
 }

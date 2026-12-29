@@ -34,7 +34,7 @@ internal class AndroidCenteralProvider(
                 centeralRequire(reply.optString("result") == "value", CenteralFailureKind.Rejected)
                 if (reply.opt("data") === JSONObject.NULL) return@providerCall null
                 val bytes = reply.getJSONArray("data")
-                centeralRequire(bytes.length() in 1..5)
+                centeralRequire(bytes.length() in 1..32768)
                 String(ByteArray(bytes.length()) { i ->
                     bytes.getInt(i).also { centeralRequire(it in 0..127) }.toByte()
                 }, Charsets.US_ASCII)

@@ -11,6 +11,7 @@ internal class CachedMailNavigation(
     val folder: String? = null,
     val key: String? = null,
     val route: UnifiedMailboxRoute.Captured? = null,
+    val fillMissing: Boolean = false,
 ) {
     companion object {
         // JNI owns one client per thread. Never run these calls on a shared IO thread.
@@ -58,11 +59,13 @@ internal class CachedMailNavigation(
 
     suspend fun open(directory: String, accounts: JSONArray, read: Boolean,
                      call: suspend (JSONObject) -> JSONObject): JSONObject? {
-        if (owner == null) return call(JSONObject().put("action", "unified").put("id", accounts)
-            .put("path", directory)).takeIf { it.opt("unified") == true && it.optJSONArray("rows") != null }
+        if (owner == null) {
+            val selected = folder ?: UnifiedFolders.INBOX
+            return call(UnifiedFolders.request(directory, accounts, selected)).takeIf { UnifiedFolders.matches(it, selected) }
+        }
         val id = JSONObject().put("host", owner.first).put("user", owner.second)
         val snapshot = call(JSONObject().put("action", "cache").put("path", directory).put("id", id)
-            .put("dataAnchor", directory).put("dataPath", directory).put("changes", JSONObject().put("inbox", route != null)))
+            .put("dataAnchor", directory).put("dataPath", directory).put("changes", JSONObject().put("folderKey", route?.source?.folderKey)))
         if (!matches(snapshot) || route != null && read && UnifiedMailboxRoute.remap(route, snapshot) == null) return null
         if (!read || key == null) return snapshot
         val index = position(snapshot, key) ?: return null
