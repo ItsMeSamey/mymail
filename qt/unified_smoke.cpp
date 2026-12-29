@@ -51,7 +51,11 @@ int fixture() {
             result = {{"live",true}, {"draftOwner",owner(connected++)}, {"rows",QJsonArray{}}};
         } else if (action == "backfill") {
             result = {{"history",true},{"next",QJsonValue::Null}};
-        } else if (action == "cache" && request.value("startup").toBool()) {
+        } else if (action == "unified" || (action == "cache" && request.value("startup").toBool())) {
+            if (action == "unified") {
+                if (checked || request["id"].toArray().size() != 3) return 38;
+                connected = 3;
+            }
             current = -1;
             QJsonArray accounts, rows;
             const int folder = request["unifiedFolder"] == "sent" ? 1 : 0;
@@ -80,7 +84,8 @@ int fixture() {
             else return 22;
             result = {{"live",true}, {"draftOwner", owner(current)}};
         } else {
-            if (action == "cache" && request["changes"].toObject()["inbox"].toBool()) {
+            const auto source = request["changes"].toObject();
+            if (action == "cache" && (source["inbox"].toBool() || source.contains("folderKey"))) {
                 if (checked && QFile::exists(signalPath("refresh")) && !QFile::exists(signalPath("refreshed"))
                     && !delayUntilPreview("refreshing", "refreshed")) return 16;
                 current = -1;
@@ -93,11 +98,17 @@ int fixture() {
                       {"folders", folders},
                       {"rows", QJsonArray{QJsonObject{{"id", 0}, {"key", "imap:11:6"}, {"subject", "Decoy"}},
                                          message(current)}}};
+            if (source["folderKey"] == "SENT") {
+                result["folder"] = 1;
+                result["rows"] = QJsonArray{QJsonObject{{"id",0},{"key","imap:14:1"},{"subject","Direct sent"}}};
+            }
             if (checked && QFile::exists(signalPath("star"))) {
                 if (action == "read") return 19;
                 result["liveConnection"] = true;
             }
             if (action == "read") {
+                if (checked && QFile::exists(signalPath("holdRead")) &&
+                    !delayUntilPreview("reading", "releaseRead")) return 39;
                 result["selected"] = 1;
                 result["body"] = body(current);
             }
@@ -120,7 +131,11 @@ void driveWindow() {
         window->resize(930, 640);
         auto nav = window->findChild<QComboBox *>("accountNav");
         auto list = window->findChild<QListWidget *>("inboxRows");
-        if (!nav || !list || !nav->isVisible() || !nav->isEnabled()) return;
+        if (!nav || !list || !nav->isVisible()) return;
+        if (!nav->isEnabled()) {
+            if (phase >= 22 && QFile::exists(signalPath("reading"))) return QCoreApplication::exit(40);
+            return;
+        }
         auto visibleBody = [&](int index) {
             for (auto reader : window->findChildren<QTextBrowser *>())
                 if (reader->isVisible() && reader->toPlainText() == body(index)) return true;
@@ -356,7 +371,64 @@ void driveWindow() {
             for (int i = 0; i < 3; ++i)
                 if (list->item(i)->data(MailListPresentation::ReadRole).toBool() != (i == 0)) return;
             qInfo("PASS avatar selection and cross-account context action");
-            return QCoreApplication::quit();
+            QFile::remove(signalPath("star"));
+            phase = 22;
+        }
+        // Do not release the old read until the requested folder is on screen.
+        if (phase >= 22) {
+            const bool unified = phase < 27;
+            const int step = phase - (unified ? 22 : 27);
+            auto rows = unified ? list : window->findChild<QListWidget *>("accountRows");
+            if (!rows || !rows->isVisible()) return;
+            auto ready = [&] {
+                for (auto action : window->findChild<QToolBar *>("mailboxToolbar")->actions())
+                    if (action->text() == "Refresh") return action->isEnabled();
+                return false;
+            };
+            if (!step) {
+                if (!ready() || rows->count() < 2) return;
+                QFile::remove(signalPath("releaseRead"));
+                QFile::remove(signalPath("reading"));
+                QFile(signalPath("holdRead")).open(QIODevice::WriteOnly);
+                ++phase;
+                rows->setCurrentRow(1);
+                rows->itemActivated(rows->currentItem());
+                if (!nav->isEnabled() || !rail->isEnabled()) return QCoreApplication::exit(41);
+                return;
+            }
+            if (step == 1) {
+                if (!QFile::exists(signalPath("reading"))) return;
+                if (!rail->isEnabled()) return QCoreApplication::exit(42);
+                for (auto action : window->actions())
+                    if (action->text() == "Settings" && !action->isEnabled()) return QCoreApplication::exit(43);
+                ++phase;
+                return rail->activated(rail->model()->index(1, 0));
+            }
+            if (step == 2) {
+                if (rail->currentIndex().row() != 1 || !rows->count() ||
+                    !rows->item(0)->text().contains(unified ? "Sent message" : "Direct sent")) return;
+                if (!nav->isEnabled() || !rail->isEnabled()) return QCoreApplication::exit(44);
+                ++phase;
+                if (unified) return rail->activated(rail->model()->index(0, 0));
+            }
+            if (step <= 3) {
+                if (unified && (rail->currentIndex().row() != 0 || rows->count() != 3 ||
+                    !rows->item(1)->text().contains("Subject 0"))) return;
+                QFile(signalPath("releaseRead")).open(QIODevice::WriteOnly);
+                ++phase;
+                return;
+            }
+            if (!ready()) return;
+            if (rail->currentIndex().row() != (unified ? 0 : 1) ||
+                !window->findChild<QWidget *>("firstMessage")->isVisible() ||
+                (!unified && (!rows->count() || !rows->item(0)->text().contains("Direct sent"))))
+                return QCoreApplication::exit(45);
+            qInfo() << "PASS navigation during blocked read and stale reply rejection" << rows->objectName();
+            if (!unified) return QCoreApplication::quit();
+            QFile::remove(signalPath("reading"));
+            ++phase;
+            nav->setCurrentIndex(2);
+            return nav->activated(2);
         }
         const int account = (row + 2) % 3;
         if (!reading) {

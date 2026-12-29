@@ -19,10 +19,54 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.time.Duration
 
-/** Real native reader, retained synthetic plain body only; no Chromium, account or mail engine. */
+/** Real native reader, synthetic local documents only; no live Chromium, account or mail engine. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w360dp-h640dp-mdpi")
 class ReaderMetadataRebindTest {
+    @Test @Config(qualifiers = "w360dp-h640dp-night-mdpi")
+    fun darkHtmlUsesPairedColorsWithoutChangingMessageOrLink() = checkHtml(true)
+
+    @Test @Config(qualifiers = "w360dp-h640dp-notnight-mdpi")
+    fun lightHtmlKeepsSenderColors() = checkHtml(false)
+
+    private fun checkHtml(dark: Boolean) {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        try {
+            val owner = controller.get()
+            assertEquals(dark, owner.dark)
+            val reader = MessageReader(owner)
+            owner.setContentView(reader)
+            val body = """<table><tr><td style="background-color:#ffffff;color:#000000;">
+                <a href="https://fixture.invalid/open" style="display:inline-block;background-color:#ffffff;">
+                <span style="color:#000000;font-weight:650;">Read</span></a></td></tr></table>"""
+            val message = page("Header\n\nRead", "Message", "Sender", "Recipient", 1700000000000L)
+                .put("rich", "<p>Header</p>$body")
+            reader.display(message, PopupMenu(owner, reader).menu.add("Images"), null)
+            var document: Any? = null
+            for (attempt in 1..60) {
+                layout(reader)
+                document = field<Any?>(reader, "document")
+                if (document != null) break
+            }
+            val source = checkNotNull(document)
+            val stream = source.javaClass.getDeclaredMethod("open").apply { isAccessible = true }
+                .invoke(source) as java.io.InputStream
+            val html = stream.bufferedReader().use { it.readText() }
+            assertEquals(body, html.substringAfter("<body>"))
+            assertTrue(html.contains("default-src 'none'"))
+            val css = html.substringBefore("</style>")
+            assertEquals(dark, css.contains("@media screen"))
+            if (dark) {
+                fun color(value: Int) = "#%06x".format(value and 0xffffff)
+                assertTrue(css.contains("background-color:transparent!important;color:inherit!important"))
+                assertTrue(css.contains("body a[href]{color:${color(owner.palette.primary)}!important"))
+                assertTrue(css.contains("background-color:${color(owner.palette.primaryContainer)}!important"))
+                assertTrue(css.contains("color:${color(owner.palette.onPrimaryContainer)}!important"))
+            }
+            reader.destroy()
+        } finally { controller.pause().stop().destroy() }
+    }
+
     @Test fun retainedBodyDoesNotFreezeChangedHeaderOrResetScroll() {
         val setScale = ValueAnimator::class.java.getDeclaredMethod("setDurationScale", Float::class.javaPrimitiveType)
             .apply { isAccessible = true }

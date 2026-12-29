@@ -1008,9 +1008,18 @@ int main(int argc, char **argv) {
     auto updateCompose = [&] { compose->setEnabled(pages->currentWidget() == split && canCompose); };
     QObject::connect(pages, &QStackedWidget::currentChanged, compose, updateCompose);
     auto context = new QMenu(split);
+    // A read may be waiting on IMAP. Sidebar changes can use a separate
+    // cache-only view until the foreground core has consumed that reply.
+    QJsonObject navigation;
+    QProcess *pageJob = nullptr;
+    auto interruptible = [&] {
+        return operation == "read" || operation == "renew" || operation == "replace-read" || !navigation.isEmpty() ||
+            (operation == "cache" && !inboxKey.isEmpty());
+    };
     auto pending = [&](bool value) {
+        if (!navigation.isEmpty()) value = true;
         if (value && context->isVisible()) context->close();
-        const bool browse = (!value || syncingInbox) && moves.isEmpty();
+        const bool browse = (!value || syncingInbox || interruptible()) && moves.isEmpty();
         accountNav->setEnabled(browse);
         inboxRows->setAttribute(Qt::WA_TransparentForMouseEvents, !browse);
         if (value && !busy) localControls = MailSelection::captureLocalControls(operation == "renew" ? "refresh" : operation, state, mailboxEpoch);
@@ -1024,12 +1033,12 @@ int main(int argc, char **argv) {
         for (auto command : {connectAccount, directory}) command->setEnabled(!value && moves.isEmpty());
         for (auto command : {exportCredentials, exportEncryptedCredentials})
             command->setEnabled(!value && state.value("live").toBool() && !accountAddress.isEmpty());
-        preferences->setEnabled(localControlsAvailable(value));
-        const bool folderNavigation = !value || (unifiedMode && syncingInbox) || (background() && mailboxVisible());
+        preferences->setEnabled(interruptible() || localControlsAvailable(value));
+        const bool folderNavigation = !value || interruptible() || (unifiedMode && syncingInbox) || (background() && mailboxVisible());
         folders->setEnabled(folderNavigation);
         rail->setEnabled(folderNavigation);
         filter->setEnabled(localPresentation || syncingInbox);
-        list->setAttribute(Qt::WA_TransparentForMouseEvents, !localPresentation);
+        list->setAttribute(Qt::WA_TransparentForMouseEvents, !localPresentation && !interruptible());
         refresh->setEnabled(!value && (unifiedMode || state.value("rows").isArray()));
         canCompose = unifiedMode ? !value && !inboxAccounts.isEmpty() : localPresentation || operation == "read";
         updateCompose();
@@ -1926,9 +1935,126 @@ int main(int argc, char **argv) {
         }
         password.clear();
     });
+    std::function<void(QJsonObject)> receive;
+    auto matchesNavigation = [&](const QJsonObject &page) {
+        if (!page.value("rows").isArray()) return false;
+        if (navigation.value("startup").toBool())
+            return page.value("unified").toBool() && page.value("unifiedFolder") == navigation.value("unifiedFolder");
+        const auto owner = navigation.value("id").toObject();
+        if (owner.isEmpty() || (page.contains("draftOwner") && page.value("draftOwner") != owner)) return false;
+        if (page.contains("owner") || !page.contains("draftOwner")) {
+            if (page.value("owner") != QJsonArray{owner.value("host"), owner.value("user")}) return false;
+        }
+        const auto folder = page.value("folders").toArray().at(page.value("folder").toInt(-1)).toObject();
+        const auto source = navigation.value("changes").toObject();
+        return source.value("inbox").toBool()
+            ? folder.value("unifiedFolder") == "inbox" || folder.value("name").toString().compare("inbox", Qt::CaseInsensitive) == 0
+            : folder.value("key") == source.value("folderKey");
+    };
+    auto navigateCached = [&](QJsonObject owner, QString key) {
+        cancelPreview(pageJob);
+        stopPreview();
+        ++mailboxEpoch;
+        offlineRead = {};
+        refreshRead.reset();
+        refreshFlag.reset();
+        refreshFolder.reset();
+        previewOwner = previewAccount = {};
+        previewKey.clear();
+        inboxKey.clear();
+        requestedFolder.clear();
+        reading = batchSelecting = false;
+        operation = "retired-read";
+        navigation = {{"action","cache"}, {"path",mailCache}};
+        QJsonObject local;
+        if (owner.isEmpty()) {
+            unifiedFolder = key;
+            displayedVisibility = settings->hiddenFolders(inboxAccounts);
+            navigation["startup"] = true;
+            navigation["unifiedFolder"] = key;
+            navigation["cachedInboxes"] = cachedInboxes();
+            navigation["hiddenFolders"] = displayedVisibility;
+            QJsonArray owners;
+            for (const auto entry : inboxAccounts) {
+                auto account = entry.toObject().value("owner").toObject();
+                const auto host = account.value("host").toString().trimmed().toLower();
+                const auto user = account.value("user").toString().trimmed();
+                const auto digest = QCryptographicHash::hash(host.toUtf8() + '\0' + user.toUtf8(), QCryptographicHash::Sha256);
+                account["hiddenFolders"] = displayedVisibility.value("folders." + QString::fromLatin1(digest.toBase64()));
+                owners.append(account);
+            }
+            local = {{"action","unified"}, {"id",owners}, {"path",mailCache}, {"unifiedFolder",key}};
+        } else {
+            navigation["id"] = owner;
+            navigation["changes"] = key.isEmpty() ? QJsonObject{{"inbox",true}} : QJsonObject{{"folderKey",key}};
+            local = navigation;
+        }
+        // Retire handles from the previous owner immediately. The selected
+        // folder remains usable even if the old server has stopped responding.
+        // Preserve the folder keys while loading. A second click must resolve
+        // against the new owner, even before its cache process starts.
+        const bool switching = unifiedMode != owner.isEmpty() ||
+            (!owner.isEmpty() && state.value("draftOwner") != owner);
+        auto sources = owner.isEmpty() ? unifiedFolders : state.value("folders").toArray();
+        if (switching && !owner.isEmpty()) {
+            sources = {};
+            for (int i = 0; i < inboxAccounts.size(); ++i) {
+                if (accountAt(i) != owner) continue;
+                accountNav->setCurrentIndex(i + 1);
+                sources = inboxAccounts.at(i).toObject().value("folders").toArray();
+                break;
+            }
+        }
+        unifiedMode = owner.isEmpty();
+        if (switching) folders->clear();
+        state = {{"rows",QJsonArray{}}, {"folders",sources}};
+        if (!unifiedMode) state["draftOwner"] = owner;
+        for (int i = 0; i < sources.size(); ++i) {
+            const auto folder = sources.at(i).toObject();
+            const auto name = folder.value("name").toString();
+            if (switching) {
+                folders->addItem(smallthingz::bettermail::folderIcon(name, app.palette()), name, i);
+                folders->setItemData(i, Qt::convertFromPlainText(name), Qt::ToolTipRole);
+                rail->setRowHidden(i, !unifiedMode && !settings->folderVisible(owner, folder));
+            }
+            if (key.isEmpty() ? name.compare("inbox", Qt::CaseInsensitive) == 0 : folder.value("key") == key) {
+                state["folder"] = i;
+                folders->setCurrentIndex(i);
+                rail->setCurrentIndex(folders->model()->index(i, 0));
+            }
+        }
+        loadImages(false);
+        list->clear();
+        inboxRows->clear();
+        reader->display({});
+        details->bind({}, {});
+        filter->clear();
+        adjust();
+        pending(true);
+        auto job = pageJob = new QProcess(&window);
+        QObject::connect(job, &QProcess::finished, job, [&, job, owner] {
+            job->deleteLater();
+            if (pageJob != job) return;
+            pageJob = nullptr;
+            auto result = QJsonDocument::fromJson(job->readAllStandardOutput()).object();
+            if (!matchesNavigation(result)) {
+                notify(QObject::tr("Folder unavailable in the local cache."), 3000);
+                return;
+            }
+            if (!owner.isEmpty()) result["draftOwner"] = owner;
+            receive(result);
+        });
+        job->start(core.program());
+        job->write(QJsonDocument(local).toJson(QJsonDocument::Compact) + '\n');
+        job->closeWriteChannel();
+    };
     QObject::connect(settings->openInbox, &QPushButton::clicked, settings, [&] {
         const auto owner = settings->selectedOwner();
         if (owner.isEmpty()) return;
+        if (busy && interruptible() && moves.isEmpty()) {
+            settings->back->click();
+            return navigateCached(owner, {});
+        }
         if (busy || !moves.isEmpty()) {
             notify(QObject::tr("Wait for the current mail operation to finish."), 3000);
             return;
@@ -1949,11 +2075,15 @@ int main(int argc, char **argv) {
         auto write = [job](QJsonObject request) {
             job->write(QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n');
         };
-        QObject::connect(job, &QProcess::readyReadStandardOutput, job, [&, job, owner, key, write, passive, id = -1]() mutable {
+        QObject::connect(job, &QProcess::readyReadStandardOutput, job, [&, job, owner, key, source, write, passive, id = -1]() mutable {
             if (slot != job || !job->canReadLine()) return;
             const auto view = QJsonDocument::fromJson(job->readLine()).object();
             const auto rows = view.value("rows").toArray();
-            if (view.value("cached").toBool() &&
+            const auto folder = view.value("folders").toArray().at(view.value("folder").toInt(-1)).toObject();
+            const bool exact = source.contains("folderKey") ? folder.value("key") == source.value("folderKey") :
+                source.value("inbox").toBool() && (folder.value("unifiedFolder") == "inbox" ||
+                    folder.value("name").toString().compare("inbox", Qt::CaseInsensitive) == 0);
+            if (exact && view.value("cached").toBool() &&
                 view.value("owner") == QJsonArray{owner.value("host"), owner.value("user")}) {
                 if (id < 0) {
                     for (int i = 0; i < rows.size(); ++i) {
@@ -1979,7 +2109,10 @@ int main(int argc, char **argv) {
             job->deleteLater();
         });
         job->start(core.program());
-        write({{"action","cache"}, {"id",owner}, {"path",mailCache}, {"changes",source}});
+        // Later pages are available through the latest-page snapshot.
+        // Match the exact folder and message key above before using it.
+        write({{"action","cache"}, {"id",owner}, {"path",mailCache},
+               {"changes",source.value("number").toInt() > 1 ? QJsonObject{} : source}});
     };
     // Never mark the first row read just because the folder became visible.
     QProcess *firstJob = nullptr;
@@ -2032,6 +2165,11 @@ int main(int argc, char **argv) {
     auto navigateAccount = [&](int row) {
         if (row < 0 || !moves.isEmpty()) return;
         requestedFolder.clear();
+        if (busy && interruptible()) {
+            if (row == 0) return navigateCached({}, "inbox");
+            if (!accountAt(row - 1).isEmpty()) navigateCached(accountAt(row - 1), {});
+            return;
+        }
         if (busy) {
             if (!syncingInbox) return;
             previewAccount = row > 0 ? accountAt(row - 1) : QJsonObject{};
@@ -2045,12 +2183,30 @@ int main(int argc, char **argv) {
         else openInbox(row - 1);
     };
     QObject::connect(accountNav, &QComboBox::activated, navigateAccount);
+    auto replaceRead = [&](QJsonObject owner, QString key, QJsonObject source) {
+        if (key.isEmpty() || owner.isEmpty() || source.isEmpty()) return;
+        stopPreview();
+        previewOwner = owner;
+        previewKey = key;
+        if (navigation.isEmpty()) {
+            operation = "replace-read";
+            inboxKey.clear();
+            offlineRead = {};
+        }
+        // Never show a previous row's body underneath the new selection.
+        reader->display({});
+        details->bind({}, {});
+        pending(true);
+        readCached(previewJob, owner, key, source, false);
+    };
     auto openUnifiedMessage = [&](QListWidgetItem *item) {
         if (!item || !unifiedMode || !moves.isEmpty() || inboxRows->selectionGesture()) return;
         batchSelecting = false;
         const auto key = item->data(MailSelection::StableKeyRole).toString();
         if (busy) {
-            if (syncingInbox) preview(accountAt(item->data(Qt::UserRole).toInt()), key);
+            const auto owner = accountAt(item->data(Qt::UserRole).toInt());
+            if (interruptible()) replaceRead(owner, key, folderSource(owner));
+            else if (syncingInbox) preview(owner, key);
             return;
         }
         inboxKey = key;
@@ -2222,6 +2378,13 @@ int main(int argc, char **argv) {
     QObject::connect(older, &QAction::triggered, [&] { send("older"); });
     auto selectFolder = [&](int index) {
         if (index < 0 || index >= folders->count()) return;
+        if (busy && interruptible() && moves.isEmpty()) {
+            const auto source = unifiedMode ? unifiedFolders : state.value("folders").toArray();
+            const auto key = source.at(index).toObject().value("key").toString();
+            const auto owner = unifiedMode ? QJsonObject{} : state.value("draftOwner").toObject();
+            if (!key.isEmpty() && (unifiedMode || !owner.isEmpty())) navigateCached(owner, key);
+            return;
+        }
         if (unifiedMode) {
             if (!moves.isEmpty()) return;
             const auto key = unifiedFolders.at(index).toObject().value("key").toString();
@@ -2295,6 +2458,12 @@ int main(int argc, char **argv) {
         const auto selected = MailSelection::rows(*list, state);
         if (selected.size() != 1 || selected.first().value("key").toString() != item->data(MailSelection::StableKeyRole).toString()) return;
         if (busy) {
+            if (interruptible()) {
+                const auto folder = state.value("folders").toArray().at(state.value("folder").toInt(-1)).toObject();
+                replaceRead(state.value("draftOwner").toObject(), selected.first().value("key").toString(),
+                    {{"folderKey", folder.value("key")}, {"number",state.value("number")}});
+                return;
+            }
             if (core.state() == QProcess::Running && background() && split->isVisible()) {
                 // A newer explicit read supersedes an unsubmitted flag.
                 if (refreshFlag || refreshFolder) {
@@ -2344,9 +2513,11 @@ int main(int argc, char **argv) {
     }
     QObject::connect(list, &QListWidget::itemClicked, read);
     QObject::connect(list, &QListWidget::itemActivated, read);
-    QObject::connect(&core, &QProcess::readyReadStandardOutput, [&] {
-        while (core.canReadLine()) {
-            auto result = QJsonDocument::fromJson(core.readLine()).object();
+    receive = [&](QJsonObject snapshot) {
+        while (!snapshot.isEmpty() || core.canReadLine()) {
+            const bool local = !snapshot.isEmpty();
+            auto result = local ? std::exchange(snapshot, QJsonObject{})
+                                : QJsonDocument::fromJson(core.readLine()).object();
             // Passive draft acknowledgements never consume a foreground reply.
             if (result.value("draftSynced").isBool()) {
                 if (!busy && result.value("draftOwner").isObject() && result.value("draftOwner") == state.value("draftOwner")) {
@@ -2361,13 +2532,96 @@ int main(int argc, char **argv) {
                 if (!history.isEmpty()) historyTimer.start(60);
                 continue;
             }
-            const auto reply = warmPreview.receive(result, state, operation, busy, mailboxEpoch);
+            const auto reply = local ? MailPreview::Reply{MailPreview::ReplyKind::Foreground, "cache"}
+                : warmPreview.receive(result, state, operation, busy, mailboxEpoch);
             if (reply.kind == MailPreview::ReplyKind::Ignore) continue;
             if (reply.kind == MailPreview::ReplyKind::Warning) {
                 notify(result["warning"].toString(), 4000);
                 continue;
             }
             const auto &responseOperation = reply.operation;
+            if (responseOperation == "replace-read") {
+                stopPreview();
+                const auto owner = std::exchange(previewOwner, QJsonObject{});
+                const auto key = std::exchange(previewKey, QString{});
+                const auto item = (unifiedMode ? inboxRows : list)->currentItem();
+                const bool current = item && !item->isHidden() && item->isSelected() &&
+                    item->data(MailSelection::StableKeyRole).toString() == key && pages->currentWidget() == split;
+                pending(false);
+                if (unifiedMode) {
+                    if (!current || accountAt(item->data(Qt::UserRole).toInt()) != owner) showUnified();
+                    else {
+                        inboxKey = key;
+                        send("cache", owner, mailCache);
+                    }
+                } else if (current && state.value("draftOwner") == owner) {
+                    read(item);
+                } else {
+                    reading = false;
+                    adjust();
+                }
+                continue;
+            }
+            if (responseOperation == "retired-read") {
+                // A stale read (or a superseded rebind) has left the FIFO.
+                // Reopen only the latest target on the command-owning core.
+                cancelPreview(pageJob);
+                operation = "cache";
+                writeRequest(navigation);
+                continue;
+            }
+            if (responseOperation == "navigation-source") {
+                // A previously unopened folder has no snapshot. Resolve its
+                // stable key against this owner's cache before fetching it.
+                const auto key = navigation.value("changes").toObject().value("folderKey").toString();
+                const auto id = MailSelection::uniqueFolderId(result.value("folders").toArray(), key);
+                if (id && result.value("draftOwner") == navigation.value("id") &&
+                    (result.value("savedLogin").toBool() || result.value("liveConnection").toBool())) {
+                    operation = "cache";
+                    writeRequest({{"action","resume"},{"savedLogin",result.value("savedLogin").toBool()},
+                                  {"liveConnection",result.value("liveConnection").toBool()},
+                                  {"changes",QJsonObject{{"action","folder"},{"id",*id}}}});
+                    continue;
+                }
+                navigation = {};
+                pending(false);
+                notify(QObject::tr("This folder is unavailable offline."), 4000);
+                continue;
+            }
+            if (!local && !navigation.isEmpty() && responseOperation == "cache") {
+                stopPreview();
+                const bool valid = matchesNavigation(result);
+                const auto owner = navigation.value("id").toObject();
+                if (result.value("empty").toBool() && !owner.isEmpty() &&
+                    navigation.value("changes").toObject().contains("folderKey")) {
+                    operation = "navigation-source";
+                    writeRequest({{"action","cache"},{"path",mailCache},{"id",owner}});
+                    continue;
+                }
+                navigation = {};
+                if (pages->currentWidget() == settings) {
+                    previewOwner = {};
+                    previewKey.clear();
+                }
+                if (valid && !owner.isEmpty()) {
+                    if (previewOwner == owner) inboxKey = previewKey;
+                    previewOwner = {};
+                    previewKey.clear();
+                }
+                if (!valid) {
+                    previewOwner = {};
+                    previewKey.clear();
+                    inboxKey.clear();
+                    if (!owner.isEmpty()) {
+                        // Never adopt an unrelated owner or an obsolete folder.
+                        state = {{"rows",QJsonArray{}},{"draftOwner",owner},{"folders",state.value("folders")}};
+                        list->clear();
+                        pending(false);
+                        notify(QObject::tr("Folder unavailable. Choose a folder again."), 4000);
+                        continue;
+                    }
+                }
+            }
             if (responseOperation == "batch-source" && !unifiedJobs.isEmpty()) {
                 const auto &job = unifiedJobs.head();
                 const auto folder = result.value("folder").toInt(-1);
@@ -2515,7 +2769,7 @@ int main(int argc, char **argv) {
             }
             // A cached inbox is a first paint. It does not establish that the
             // account roster is complete. Run the normal startup check once.
-            if (responseOperation == "cache" && !automaticCredentialSyncStarted && launch.isEmpty() &&
+            if (!local && responseOperation == "cache" && !automaticCredentialSyncStarted && launch.isEmpty() &&
                 result.value("owner").toArray().at(0).toString() != "maildir") {
                 automaticCredentialSyncStarted = true;
                 discoverAccounts.start(0);
@@ -2562,7 +2816,7 @@ int main(int argc, char **argv) {
                 int reopen = -1;
                 for (int i = 0; i < inboxAccounts.size(); ++i)
                     if (!ownerToOpen.isEmpty() && accountAt(i) == ownerToOpen) reopen = i;
-                preferenceSync.schedule();
+                if (!local) preferenceSync.schedule();
                 unifiedMode = true;
                 reading = false;
                 inboxKey.clear();
@@ -2650,7 +2904,7 @@ int main(int argc, char **argv) {
                 if (reportStartup) qInfo("BM inbox accounts=%d rows=%d failed=%d",
                     int(inboxAccounts.size()), inboxRows->count(), accountFailures);
                 if (!unifiedFailure.isEmpty()) notify(std::exchange(unifiedFailure, QString()), 5000);
-                if (std::exchange(fetchMissingFolders, false) && !busy) refreshUnified(true, true);
+                if (!local && std::exchange(fetchMissingFolders, false) && !busy) refreshUnified(true, true);
                 if (accountFailures) {
                     notify(QObject::tr("%1 accounts could not connect").arg(accountFailures), 10000);
                     accountFailures = 0;
@@ -3207,8 +3461,8 @@ int main(int argc, char **argv) {
             if (responseOperation == "read" && (state.value("savedLogin").toBool() || state.value("liveConnection").toBool()) && !activeRow().value("read").toBool(true)
                 && state.value("owner").toArray().at(0).toString() != "maildir") {
                 const auto before = state;
-                QTimer::singleShot(350, &window, [&, before] {
-                    if (!reading || busy || state != before) return;
+                QTimer::singleShot(350, &window, [&, before, epoch = mailboxEpoch] {
+                    if (!reading || busy || state != before || epoch != mailboxEpoch || pages->currentWidget() != split) return;
                     operation = "read";
                     pending(true);
                     resume({{"action","read"},{"id",state.value("selected")},{"folder",state.value("folder")},
@@ -3216,8 +3470,10 @@ int main(int argc, char **argv) {
                 });
             }
         }
-    });
+    };
+    QObject::connect(&core, &QProcess::readyReadStandardOutput, [&] { receive({}); });
     auto stopped = [&](const QString &message) {
+        cancelPreview(pageJob);
         warmPreview.stop();
         historyTimer.stop();
         refreshTargets.clear();
@@ -3302,6 +3558,7 @@ int main(int argc, char **argv) {
     window.show();
     auto widthConnection = QObject::connect(window.windowHandle(), &QWindow::widthChanged, adjust);
     int result = app.exec();
+    cancelPreview(pageJob);
     cancelPreview(firstJob);
     stopPreview();
     // The event loop is gone. Reap any canceled children before their parent.
