@@ -114,3 +114,11 @@ BETTERMAIL_BENCH=1 cargo test --locked --release -p mail-client --test maildir -
 The benchmark reports median and p95 latency for 500 warm reads, including process communication and JSON decoding. Network fetches and UI rendering are outside this measurement.
 
 Android stores encrypted account records in private shared preferences and keys in Android Keystore. The desktop app saves the OAuth refresh token or manual IMAP app password under the app data directory in `logins-v1`. MyMail encrypts each record with AES-GCM. The key lives in the same private directory. Anyone who can read the whole directory can decrypt it. Maildir opens in place. Attachment saves default to the system Downloads directory.
+
+## License
+
+MyMail's first-party code is licensed under the [MIT License](LICENSE).
+The original Thunderbird/K-9 and Android Open Source Project material retains
+its [Apache-2.0 license](LICENSE-APACHE) and [NOTICE](NOTICE). Other third-party
+components and assets retain their own licenses and attribution. See the
+[Android source provenance](android/provenance/FORK_PROVENANCE.md).

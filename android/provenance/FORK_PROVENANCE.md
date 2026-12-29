@@ -4,8 +4,12 @@ This fork began from [Thunderbird for Android](https://github.com/thunderbird/th
 which originated from K-9 Mail. The initial inspected source commit was
 `2d881297d9005af4d8035d382f078d07aaa0e079`.
 
-The original LICENSE and NOTICE files, required copyright attribution and
-dependency licenses are retained unchanged. These historical references document
+The original Apache license is retained byte-for-byte as
+`LICENSE-APACHE` at the repository root and in the Android legal assets.
+The original NOTICE, required copyright attribution and dependency licenses
+remain unchanged. Newly authored MyMail code is MIT-licensed under the
+root `LICENSE` (also provided in the Android legal assets as
+`LICENSE-MIT`); this does not change any inherited code's license. These historical references document
 source origin; the fork's temporary product identity is Email,
 `app.smallthings.email`.
 
