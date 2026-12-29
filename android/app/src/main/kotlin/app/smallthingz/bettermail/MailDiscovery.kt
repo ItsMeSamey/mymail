@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.CancellationSignal
 import java.nio.BufferUnderflowException
 import java.nio.ByteBuffer
+import java.security.SecureRandom
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
@@ -46,6 +47,29 @@ internal fun discoverMail(domain: String): MailSetup? = when (mailDomain(domain)
 
 private const val MX = 15
 
+private val dnsQueryRandom by lazy { SecureRandom() }
+
+// DnsResolver's typed name overload is restricted to A/AAAA/HTTPS in
+// the current SDK. The public raw-packet overload supports an MX question
+// while retaining Android's network selection, DNS cache and cancellation.
+internal fun mailMxQuery(domain: String, id: Int): ByteArray? {
+    val name = mailDomain(domain) ?: return null
+    require(id in 0..65535)
+    return ByteBuffer.allocate(18 + name.length).apply {
+        putShort(id.toShort())
+        putShort(0x0100) // Standard query, recursion desired.
+        putShort(1) // One question.
+        putShort(0); putShort(0); putShort(0)
+        for (part in name.split('.')) {
+            put(part.length.toByte())
+            put(part.toByteArray(Charsets.US_ASCII))
+        }
+        put(0)
+        putShort(MX.toShort())
+        putShort(1) // IN
+    }.array()
+}
+
 internal suspend fun discoverHostedMail(domain: String): MailSetup? {
     val name = mailDomain(domain) ?: return null
     if (Build.VERSION.SDK_INT < 29 || discoverMail(name) != null) return null
@@ -61,7 +85,8 @@ internal suspend fun discoverHostedMail(domain: String): MailSetup? {
                     override fun onError(error: DnsResolver.DnsException) = result.resume(null)
                 }
                 try {
-                    DnsResolver.getInstance().rawQuery(null, "$name.", DnsResolver.CLASS_IN, MX,
+                    val query = checkNotNull(mailMxQuery(name, dnsQueryRandom.nextInt(65536)))
+                    DnsResolver.getInstance().rawQuery(null, query,
                         DnsResolver.FLAG_EMPTY, Dispatchers.IO.asExecutor(), signal, callback)
                 } catch (_: SecurityException) {
                     result.resume(null)

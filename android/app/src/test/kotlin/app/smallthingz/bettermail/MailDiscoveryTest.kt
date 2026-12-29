@@ -33,6 +33,31 @@ class MailDiscoveryTest {
 
     private val domain = "example.org"
 
+    @Test fun mxWireQuestionUsesExactDnsHeaderAndCanonicalName() {
+        val query = checkNotNull(mailMxQuery(" ExAmPlE.Org. ", 0x5566))
+        val expected = byteArrayOf(
+            0x55, 0x66, 0x01, 0, 0, 1, 0, 0, 0, 0, 0, 0,
+            7, 101, 120, 97, 109, 112, 108, 101,
+            3, 111, 114, 103, 0, 0, 15, 0, 1
+        )
+        org.junit.Assert.assertArrayEquals(expected, query)
+        val max = listOf("a".repeat(63), "b".repeat(63), "c".repeat(63), "d".repeat(61)).joinToString(".")
+        assertEquals(253, max.length)
+        assertEquals(271, checkNotNull(mailMxQuery(max, 65535)).size)
+        for (bad in listOf("a".repeat(64) + ".org", "a..org", "x.org..", "x@org.com", "x.123")) {
+            assertNull(mailMxQuery(bad, 0))
+        }
+    }
+
+    @Test fun mxResponseWithWrongQuestionClassTypeOrRcodeStaysManual() {
+        val valid = response("smtp.google.com")
+        val questionTail = checkNotNull(mailMxQuery(domain, 1)).size - 4
+        assertNull(mailFromMx(domain, valid.copyOf().also { it[questionTail + 1] = 1 }))
+        assertNull(mailFromMx(domain, valid.copyOf().also { it[questionTail + 3] = 3 }))
+        assertNull(mailFromMx(domain, valid.copyOf().also { it[3] = 0x83.toByte() }))
+        assertNull(mailFromMx(domain, response()))
+    }
+
     private fun response(vararg hosts: String): ByteArray {
         val bytes = ByteArrayOutputStream()
         with(DataOutputStream(bytes)) {
