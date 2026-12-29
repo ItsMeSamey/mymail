@@ -15,6 +15,42 @@ use std::{
 const MARK: &str = "<!--bm-image:";
 const MAX: usize = 2 * 1024 * 1024;
 const MAX_PRESENTATION_TOKEN: usize = 16 * 1024;
+const MAX_MARKERS: usize = 32;
+
+// A successful raster already resides in the response string. Retain only
+// its source token and byte range, never another copy of the data URI.
+// The output is append-only for this operation, so offsets survive growth.
+#[derive(Clone)]
+enum RasterPrefix<'a> {
+    Fresh(&'a str),
+    Existing(std::ops::Range<usize>),
+}
+impl RasterPrefix<'_> {
+    fn append(self, html: &mut String) -> std::ops::Range<usize> {
+        let start = html.len();
+        match self {
+            Self::Fresh(value) => html.push_str(value),
+            Self::Existing(range) => html.extend_from_within(range),
+        }
+        start..html.len()
+    }
+}
+struct ImageMemo<'a> {
+    entries: [(&'a str, usize, usize); MAX_MARKERS],
+    len: usize,
+}
+impl<'a> ImageMemo<'a> {
+    fn new() -> Self { Self { entries: [("", 0, 0); MAX_MARKERS], len: 0 } }
+    fn get(&self, token: &str) -> Option<std::ops::Range<usize>> {
+        self.entries[..self.len].iter().find(|(old, _, _)| *old == token)
+            .map(|(_, start, end)| *start..*end)
+    }
+    fn remember(&mut self, token: &'a str, range: std::ops::Range<usize>) {
+        debug_assert!(self.len < MAX_MARKERS);
+        self.entries[self.len] = (token, range.start, range.end);
+        self.len += 1;
+    }
+}
 
 fn public(ip: IpAddr) -> bool {
     match ip.to_canonical() {
@@ -78,7 +114,10 @@ pub(crate) struct PicturePresentation<'a> {
 }
 impl<'a> PicturePresentation<'a> {
     pub(crate) fn write(&self, html: &mut String, raster: &str) -> Option<()> {
-        let image = raster.strip_suffix('>')?;
+        self.write_prefix(html, RasterPrefix::Fresh(raster.strip_suffix('>')?)).map(|_| ())
+    }
+
+    fn write_prefix(&self, html: &mut String, raster: RasterPrefix<'_>) -> Option<std::ops::Range<usize>> {
         let align = self.align.filter(|v| matches!(*v, "left" | "center" | "right"));
         let link = self.link.and_then(web_url);
         if let Some(align) = align {
@@ -89,7 +128,7 @@ impl<'a> PicturePresentation<'a> {
             picture_attribute(html, link);
             html.push_str("\">");
         }
-        html.push_str(image);
+        let image = raster.append(html);
         html.push_str(" alt=\"");
         picture_attribute(html, self.alt);
         html.push_str("\" style=\"box-sizing:border-box;max-width:100%;height:auto;vertical-align:middle;");
@@ -104,7 +143,7 @@ impl<'a> PicturePresentation<'a> {
         html.push_str("\">");
         if link.is_some() { html.push_str("</a>"); }
         if align.is_some() { html.push_str("</p>"); }
-        Some(())
+        Some(image)
     }
 
     // A linked remote picture is often the entire call to action. Keep its
@@ -231,15 +270,8 @@ fn trim(dir: &Path) {
     }
 }
 
-pub fn load(request: &Value) -> Result<Value, &'static str> {
-    let dir = Path::new(request["path"].as_str().ok_or("Missing image directory")?);
-    if !dir.is_absolute() {
-        return Err("Invalid image directory");
-    }
-    cache::private_dir(dir).map_err(|_| "Image cache unavailable")?;
-    let rich = request["id"].as_str().ok_or("Missing document")?;
-    let fetch_allowed = request["enabled"] == true;
-    let agent = ureq::AgentBuilder::new()
+fn image_agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
         .redirects(0)
         .try_proxy_from_env(false)
         .timeout(Duration::from_secs(4))
@@ -249,8 +281,29 @@ pub fn load(request: &Value) -> Result<Value, &'static str> {
                 .filter(|a| public(a.ip()))
                 .collect::<Vec<_>>())
         })
-        .build();
+        .build()
+}
+
+pub fn load(request: &Value) -> Result<Value, &'static str> {
+    // Cached-only rendering must not initialize a network client.
+    let mut agent = None;
+    load_with(request, cache::read, |src| fetch(agent.get_or_insert_with(image_agent), src))
+}
+
+fn load_with(
+    request: &Value,
+    mut read_image: impl FnMut(&Path) -> Option<Vec<u8>>,
+    mut fetch_image: impl FnMut(&str) -> Option<Vec<u8>>,
+) -> Result<Value, &'static str> {
+    let dir = Path::new(request["path"].as_str().ok_or("Missing image directory")?);
+    if !dir.is_absolute() {
+        return Err("Invalid image directory");
+    }
+    cache::private_dir(dir).map_err(|_| "Image cache unavailable")?;
+    let rich = request["id"].as_str().ok_or("Missing document")?;
+    let fetch_allowed = request["enabled"] == true;
     let start = Instant::now();
+    let mut memo = ImageMemo::new();
     let mut chunks = rich.split(MARK);
     let mut html = chunks.next().unwrap_or_default().to_owned();
     let mut changed = false;
@@ -262,7 +315,7 @@ pub fn load(request: &Value) -> Result<Value, &'static str> {
         };
         let (token, encoded_presentation) = token.split_once(':')
             .map_or((token, None), |(src, metadata)| (src, Some(metadata)));
-        if i < 32 && token.len() < 5600 && html.len() < 6 * 1024 * 1024 {
+        if i < MAX_MARKERS && token.len() < 5600 && html.len() < 6 * 1024 * 1024 {
             let metadata = encoded_presentation.and_then(|encoded| {
                 if encoded.len() > MAX_PRESENTATION_TOKEN { return None; }
                 serde_json::from_slice::<Value>(&STANDARD.decode(encoded).ok()?).ok()
@@ -273,27 +326,35 @@ pub fn load(request: &Value) -> Result<Value, &'static str> {
                 html.push_str(tail);
                 continue;
             }
-            let path = dir.join(format!("{:x}.img", Sha256::digest(token)));
-            let image = cache::read(&path)
-                .and_then(|bytes| raster(&bytes))
-                .or_else(|| {
-                    if !fetch_allowed || start.elapsed() > Duration::from_secs(10) {
-                        return None;
-                    }
-                    let src = String::from_utf8(STANDARD.decode(token).ok()?).ok()?;
-                    if !allowed(&src) {
-                        return None;
-                    }
-                    let bytes = fetch(&agent, &src)?;
-                    let image = raster(&bytes)?;
-                    if cache::write(&path, &bytes).is_ok() {
-                        changed = true;
-                    }
-                    Some(image)
-                });
+            let existing = memo.get(token);
+            // Never memoize failures: an unavailable source keeps the
+            // existing per-occurrence fallback/authorized retry semantics.
+            let fresh = if existing.is_none() {
+                let path = dir.join(format!("{:x}.img", Sha256::digest(token)));
+                read_image(&path)
+                    .and_then(|bytes| raster(&bytes))
+                    .or_else(|| {
+                        if !fetch_allowed || start.elapsed() > Duration::from_secs(10) {
+                            return None;
+                        }
+                        let src = String::from_utf8(STANDARD.decode(token).ok()?).ok()?;
+                        if !allowed(&src) {
+                            return None;
+                        }
+                        let bytes = fetch_image(&src)?;
+                        let image = raster(&bytes)?;
+                        if cache::write(&path, &bytes).is_ok() {
+                            changed = true;
+                        }
+                        Some(image)
+                    })
+            } else { None };
+            let image = existing.clone().map(RasterPrefix::Existing)
+                .or_else(|| fresh.as_deref().and_then(|image| image.strip_suffix('>')).map(RasterPrefix::Fresh));
             if let Some(image) = image {
-                if let Some(presentation) = presentation {
-                    if presentation.write(&mut html, &image).is_none() {
+                let range = if let Some(presentation) = presentation {
+                    let range = presentation.write_prefix(&mut html, image);
+                    if range.is_none() {
                         missing = true;
                     } else if let Some(fallback) = presentation.linked_fallback() {
                         // Full desktop HTML carries the paired fallback. Match
@@ -301,9 +362,15 @@ pub fn load(request: &Value) -> Result<Value, &'static str> {
                         // request has no pair and keeps its existing line framing.
                         tail = tail.strip_prefix(&fallback).unwrap_or(tail);
                     }
+                    range
                 } else {
                     // Existing source-only markers remain readable.
-                    html.push_str(&image)
+                    let range = image.append(&mut html);
+                    html.push('>');
+                    Some(range)
+                };
+                if existing.is_none() {
+                    if let Some(range) = range { memo.remember(token, range); }
                 }
             } else {
                 missing = true
@@ -341,6 +408,76 @@ mod tests {
         fn cached_marker() -> String { marker("https://example.invalid/cached.png").unwrap() }
     }
     impl Drop for ImageLimitFixture { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
+
+    #[test]
+    fn repeated_cached_raster_reads_once_without_retaining_another_image() {
+        let fixture = ImageLimitFixture::new("repeat-source");
+        // A valid small PNG with a harmless ancillary text chunk, sized to
+        // the same 77,048-byte synthetic cached-source performance fixture.
+        let mut png = STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGMQaPgARwzEcQBiUhgBrsojNwAAAABJRU5ErkJggg==").unwrap();
+        let iend = png.split_off(png.len() - 12);
+        let data_len = 77_048 - png.len() - iend.len() - 12;
+        let mut text = b"Description\0".to_vec();
+        text.resize(data_len, b'x');
+        let mut crc = !0u32;
+        for byte in b"tEXt".iter().chain(&text) {
+            crc ^= u32::from(*byte);
+            for _ in 0..8 { crc = (crc >> 1) ^ (0xedb88320 & (0u32.wrapping_sub(crc & 1))); }
+        }
+        png.extend_from_slice(&(data_len as u32).to_be_bytes());
+        png.extend_from_slice(b"tEXt");
+        png.extend_from_slice(&text);
+        png.extend_from_slice(&(!crc).to_be_bytes());
+        png.extend_from_slice(&iend);
+        assert_eq!(png.len(), 77_048);
+        let token = STANDARD.encode("https://example.invalid/cached.png");
+        let path = fixture.0.join(format!("{:x}.img", Sha256::digest(token)));
+        fs::write(&path, &png).unwrap();
+        let mark = ImageLimitFixture::cached_marker();
+        let mut reads = 0;
+        let mut bytes = 0;
+        let mut network_calls = 0;
+        let reply = load_with(&json!({"path":fixture.0,"id":mark.repeat(MAX_MARKERS),"enabled":false}),
+            |p| {
+                reads += 1;
+                let data = cache::read(p)?;
+                bytes += data.len();
+                Some(data)
+            },
+            |_| { network_calls += 1; None }).unwrap();
+        assert_eq!((reads, bytes, network_calls), (1, 77_048, 0));
+        assert_eq!(reply["missing"], false);
+        assert_eq!(reply["limited"], false);
+        assert_eq!(reply["html"], raster(&png).unwrap().repeat(MAX_MARKERS));
+        // The memo can store only borrowed tokens + output offsets on stack.
+        assert!(std::mem::size_of::<ImageMemo<'_>>() <= MAX_MARKERS * 4 * std::mem::size_of::<usize>() + std::mem::size_of::<usize>());
+        let prefix = raster(&png).unwrap();
+        let prefix = prefix.strip_suffix('>').unwrap();
+        let mut html = String::with_capacity(prefix.len() * 2);
+        let first = RasterPrefix::Fresh(prefix).append(&mut html);
+        let allocated = html.as_ptr();
+        assert_eq!(RasterPrefix::Existing(first).append(&mut html), prefix.len()..prefix.len()*2);
+        assert_eq!(html.as_ptr(), allocated);
+        assert_eq!(html, prefix.repeat(2));
+    }
+
+    #[test]
+    fn missing_source_still_obeys_per_occurrence_consent_and_fallback() {
+        let fixture = ImageLimitFixture::new("repeat-missing");
+        let mark = marker("https://example.invalid/absent.png").unwrap();
+        for enabled in [false, true] {
+            let mut reads = 0;
+            let mut fetches = 0;
+            let reply = load_with(&json!({"path":fixture.0,"id":format!("{mark}one{mark}two"),"enabled":enabled}),
+                |_| { reads += 1; None },
+                |_| { fetches += 1; None }).unwrap();
+            assert_eq!(reads, 2);
+            assert_eq!(fetches, if enabled { 2 } else { 0 });
+            assert_eq!(reply["html"], "onetwo");
+            assert_eq!(reply["missing"], true);
+            assert_eq!(reply["limited"], false);
+        }
+    }
 
     #[test]
     fn image_count_budget_reports_omission() {
