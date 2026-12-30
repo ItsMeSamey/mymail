@@ -594,17 +594,29 @@ fn empty_condstore_mailbox_completes_without_envelope_fetch() {
 fn explicit_condstore_bad_falls_back_once_but_no_or_disconnect_never_replays() {
     {
         let (_cleanup, _, mut client, mailbox, _)=connect_revision(101,Some(10));
+        let visible_revision=client.online.as_ref().unwrap().selected_history_revision();
+        assert!(visible_revision.is_some());
         {
             let mut server=mailbox.lock().unwrap();
             server.condstore_bad=true;
             server.selections=0;
             server.strict_selections=0;
+            server.envelope_fetches=0;
         }
         client.dispatch(json!({"action":"backfill","page":1})).unwrap();
         client.dispatch(json!({"action":"backfill","page":1})).unwrap();
         let server=mailbox.lock().unwrap();
-        assert_eq!((server.selections,server.strict_selections),(3,1));
-        assert!(client.online.as_ref().unwrap().selected_history_revision().is_none());
+        assert_eq!((server.selections,server.strict_selections,server.envelope_fetches),(3,1,2));
+        let account=client.online.as_ref().unwrap();
+        // History borrows the view and restores its exact earlier revision;
+        // it must not mark that old view as a freshly observed revision.
+        assert_eq!(account.selected_history_revision(),visible_revision);
+        assert!(account.history_changed);
+        let folder=&account.folders[account.folder].id;
+        let dir=client.cache.dir.as_ref().unwrap();
+        let page=stored_page(dir,&client.cache.id,folder,1).unwrap();
+        assert!(page.get("historyRevision").is_none());
+        assert!(!history_receipt(dir,folder).exists());
     }
     for disconnect in [false,true] {
         let (_cleanup, _, mut client, mailbox, _)=connect_revision(101,Some(10));
