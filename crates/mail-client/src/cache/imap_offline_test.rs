@@ -62,6 +62,7 @@ struct Mailbox {
     condstore_no: bool,
     condstore_disconnect: bool,
     conflicting_epoch: bool,
+    foreign_condstore_tag: Option<bool>,
 }
 
 struct Script {
@@ -125,6 +126,15 @@ impl Write for Script {
                         mailbox.strict_selections+=1;
                         if mailbox.condstore_disconnect {
                             return Err(io::ErrorKind::ConnectionReset.into());
+                        }
+                        if let Some(bad)=mailbox.foreign_condstore_tag {
+                            let foreign=if tag=="foreign-tag"{"foreign-tag-2"}else{"foreign-tag"};
+                            if bad {
+                                write!(self.replies,"{foreign} BAD unrelated command\r\n").unwrap();
+                            } else {
+                                write!(self.replies,"* {total} EXISTS\r\n* OK [UIDVALIDITY {}] epoch\r\n* OK [UIDNEXT {}] next\r\n* OK [HIGHESTMODSEQ {}] revision\r\n{foreign} OK unrelated command\r\n",mailbox.epoch,mailbox.uid_next,mailbox.modseq.unwrap()).unwrap();
+                            }
+                            continue;
                         }
                         if mailbox.condstore_bad || mailbox.condstore_no {
                             let status=if mailbox.condstore_bad{"BAD"}else{"NO"};
@@ -307,6 +317,7 @@ fn fixture_revision(total:u32,user:&str,modseq:Option<u64>) -> (Account,Arc<Mute
         condstore_no:false,
         condstore_disconnect:false,
         conflicting_epoch:false,
+        foreign_condstore_tag:None,
     }));
     let stream = Script {
         mailbox: mailbox.clone(),
@@ -608,6 +619,36 @@ fn explicit_condstore_bad_falls_back_once_but_no_or_disconnect_never_replays() {
         assert!(!client.online.as_ref().unwrap().selection_valid());
         let server=mailbox.lock().unwrap();
         assert_eq!((server.selections,server.strict_selections),(1,1));
+    }
+}
+
+#[test]
+fn foreign_tagged_condstore_reply_never_falls_back_or_authorizes_cached_completion() {
+    for bad in [false,true] {
+        for completed in [false,true] {
+            let (_cleanup, _, mut client, mailbox, downloads)=connect_revision(101,Some(10));
+            if completed {
+                for page in 1..=3 {client.dispatch(json!({"action":"backfill","page":page})).unwrap();}
+            }
+            let account=client.online.as_ref().unwrap();
+            let receipt=history_receipt(client.cache.dir.as_ref().unwrap(),&account.folders[account.folder].id);
+            let before=read(&receipt);
+            assert_eq!(before.is_some(),completed);
+            let body_fetches=downloads.lock().unwrap().len();
+            {
+                let mut server=mailbox.lock().unwrap();
+                server.foreign_condstore_tag=Some(bad);
+                server.selections=0;
+                server.strict_selections=0;
+                server.envelope_fetches=0;
+            }
+            assert!(client.dispatch(json!({"action":"backfill","page":1})).is_err());
+            assert!(!client.online.as_ref().unwrap().selection_valid());
+            assert_eq!(read(&receipt),before);
+            let server=mailbox.lock().unwrap();
+            assert_eq!((server.selections,server.strict_selections,server.envelope_fetches),(1,1,0));
+            assert_eq!(downloads.lock().unwrap().len(),body_fetches);
+        }
     }
 }
 

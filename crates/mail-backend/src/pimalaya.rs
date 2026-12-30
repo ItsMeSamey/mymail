@@ -440,6 +440,12 @@ pub mod live {
             let response=io_imap::imap_try!(&mut self.0,f,arg);
             if let Some(bye)=response.bye {return State::Complete(Err(Error::Bye(bye.text.to_string())));}
             let Some(tagged)=response.tagged else{return State::Complete(Err(Error::MissingTagged))};
+            // SendImapCommand returns the original command and the first
+            // tagged response independently. Only this exact command may
+            // authorize completion or the explicit BAD-only fallback.
+            if tagged.tag != response.message.tag {
+                return State::Complete(Err(Error::MissingTagged));
+            }
             match tagged.body.kind {
                 StatusKind::No=>return State::Complete(Err(Error::No(tagged.body.text.to_string()))),
                 StatusKind::Bad=>return State::Complete(Err(Error::Bad(tagged.body.text.to_string()))),
