@@ -4,7 +4,7 @@ mod imap_offline_test;
 mod previews;
 use mail_backend::{
     mail_file::{Letter, MAX_BYTES},
-    pimalaya::live::Account,
+    pimalaya::live::{Account, HistoryRevision},
 };
 use serde_json::{json, Value};
 use std::{
@@ -316,14 +316,77 @@ fn folder_state(dir: &Path, folder: &str) -> PathBuf {
 // Never join windows across a deletion, delivery, or UIDVALIDITY change.
 // Legacy pages have neither a state file nor a revision.
 fn stored_page(dir: &Path, owner: &Value, folder: &str, number: u32) -> Option<Value> {
+    let revision=json_file(&folder_state(dir,folder));
+    stored_page_for_revision(dir,owner,folder,number,revision.as_ref())
+}
+
+fn stored_page_for_revision(dir:&Path,owner:&Value,folder:&str,number:u32,revision:Option<&Value>)->Option<Value>{
     let page = json_file(&page_file(dir, folder, number))?;
     let old = page["folder"].as_u64()? as usize;
     if page["owner"] != *owner || page["number"] != number ||
         page["folders"][old]["key"] != folder || !page["rows"].is_array() ||
-        page.get("revision") != json_file(&folder_state(dir, folder)).as_ref() {
+        page.get("revision") != revision {
         return None;
     }
     Some(page)
+}
+
+fn history_receipt(dir: &Path, folder: &str) -> PathBuf {
+    dir.join(format!("history-complete-{}", key(folder)))
+}
+
+fn history_revision_json(revision: HistoryRevision) -> Value {
+    json!([revision.epoch, revision.total, revision.next, revision.modseq])
+}
+
+fn base_history_revision_json(revision: HistoryRevision) -> Value {
+    json!([revision.epoch,revision.total,revision.next])
+}
+
+fn parse_history_revision(value: &Value) -> Option<HistoryRevision> {
+    let values=value.as_array().filter(|a|a.len()==4)?;
+    let epoch=u32::try_from(values[0].as_u64()?).ok()?;
+    let total=u32::try_from(values[1].as_u64()?).ok()?;
+    let next=u32::try_from(values[2].as_u64()?).ok()?;
+    let modseq=values[3].as_u64()?;
+    (epoch>0&&next>0&&modseq>0).then_some(HistoryRevision{epoch,total,next,modseq})
+}
+
+// Metadata-only repair fence: never trust a receipt after account cache
+// deletion, an incomplete original, a missing page or a different revision.
+// Each stored page is bounded to the existing 50-row window.
+fn complete_history_cache(dir: &Path, owner: &Value, folder: &str, revision: HistoryRevision) -> bool {
+    let expected=history_revision_json(revision);
+    let base=base_history_revision_json(revision);
+    let state=folder_state(dir,folder);
+    if json_file(&state).as_ref()!=Some(&base)||pending_transfer(dir,folder).exists(){return false;}
+    let mut previous=revision.next;
+    let prefix=format!("imap:{}:",revision.epoch);
+    let mut count=0u32;
+    for number in 1..=revision.pages() {
+        let Some(page)=stored_page_for_revision(dir,owner,folder,number,Some(&base)) else {return false};
+        if page["uidValidity"]!=revision.epoch||page["historyRevision"]!=expected{return false;}
+        let Some(rows)=page["rows"].as_array() else{return false};
+        if rows.len()!=revision.total.saturating_sub(count).min(50) as usize{return false;}
+        for row in rows {
+            let Some(uid)=row["key"].as_str().and_then(|s|s.strip_prefix(&prefix))
+                .and_then(|s|s.parse::<u32>().ok()).filter(|v|*v>0&&*v<previous) else{return false};
+            let Some(size)=row["bytes"].as_u64() else{return false};
+            let mid=row["mid"].as_str().map(str::to_owned);
+            let doc=document_key(owner,folder,&uid.to_string(),&mid,size,Some(revision.epoch));
+            if row["doc"]!=doc|| (size>0&&!complete_file(&dir.join(doc),size)){return false;}
+            previous=uid;
+            count+=1;
+        }
+    }
+    count==revision.total && json_file(&state).as_ref()==Some(&base) &&
+        !pending_transfer(dir,folder).exists()
+}
+
+struct HistoryScan {
+    folder: String,
+    revision: HistoryRevision,
+    next: u32,
 }
 
 // Swipe previews use only existing, revision-bound IMAP files. Never bind a
@@ -455,6 +518,7 @@ fn large_preview(path: &Path, size: u64, mid: Option<&str>) -> Option<Letter> {
 #[derive(Default)]
 pub struct Cache {
     partial: Option<PartialBody>,
+    history_scan: Option<HistoryScan>,
     root: Option<PathBuf>,
     draft_root: Option<PathBuf>,
     draft_anchor: Option<PathBuf>,
@@ -468,6 +532,7 @@ impl Cache {
     pub(super) fn parked(&mut self) -> Self {
         Self {
             partial: self.partial.take(),
+            history_scan: self.history_scan.take(),
             root: self.root.clone(), draft_root: self.draft_root.clone(), draft_anchor: self.draft_anchor.clone(),
             id: self.id.clone(), dir: self.dir.clone(), page: self.page.clone(),
         }
@@ -549,6 +614,7 @@ impl Cache {
 
     pub fn close(&mut self) {
         self.partial = None;
+        self.history_scan = None;
         self.id = Value::Null;
         self.page = None;
         self.dir = None;
@@ -730,10 +796,33 @@ impl Cache {
     }
 
     pub fn backfill(&mut self, account: &mut Account, page: u32) -> Result<Value, &'static str> {
-        let (Some(dir), Some(_)) = (&self.dir, account.uid_validity()) else { return Ok(json!({"next":null})); };
-        let state = folder_state(dir, &account.folders[account.folder].id);
+        let (Some(dir), Some(_)) = (self.dir.clone(), account.uid_validity()) else { return Ok(json!({"next":null})); };
+        let folder=account.folders[account.folder].id.clone();
+        let receipt=history_receipt(&dir,&folder);
+        if page==1 {
+            if let Some(revision)=json_file(&receipt).as_ref().and_then(parse_history_revision) {
+                if complete_history_cache(&dir,&self.id,&folder,revision) &&
+                    account.probe_history_revision()?==Some(revision) {
+                    // Preserve the original page-one preview patch contract
+                    // using only the just-validated immutable cached rows.
+                    if let Some(first)=stored_page(&dir,&self.id,&folder,1)
+                        .filter(|p|p["historyRevision"]==history_revision_json(revision)) {
+                        let patches:Vec<_>=first["rows"].as_array().into_iter().flatten()
+                            .filter(|row|!previews::missing(row)).map(|row|
+                                json!({"key":row["key"],"preview":row["preview"],
+                                    "mid":row["mid"],"size":row["bytes"]})).collect();
+                        self.history_scan=None;
+                        self.partial=None;
+                        return Ok(json!({"next":null,"previewFolder":folder,"previewRows":patches}));
+                    }
+                }
+            }
+        }
+        let state = folder_state(&dir, &folder);
         let before = read(&state);
+        let mut observed=None;
         let result = account.history_page(page, |history| {
+            observed=history.selected_history_revision();
             if page > 1 && history.rows.is_empty() { return Ok(json!({"next":null})); }
             let more = match self.download(history, true)? {
                 Some(deferred) => deferred || self.large_pending(history),
@@ -769,6 +858,34 @@ impl Cache {
             Ok(reply)
         }).and_then(|r| r);
         if !result.as_ref().is_ok_and(|r| r["next"] == page) { self.partial = None; }
+        if let (Ok(reply),Some(revision))=(&result,observed) {
+            if page==1 {
+                self.history_scan=Some(HistoryScan{folder:folder.clone(),revision,next:1});
+            }
+            let matching=self.history_scan.as_ref().is_some_and(|scan|
+                scan.folder==folder&&scan.revision==revision&&scan.next==page);
+            if matching {
+                if reply["next"]==page { /* same page's deferred original */ }
+                else if reply["next"].as_u64()==Some(u64::from(page)+1) {
+                    if let Some(scan)=&mut self.history_scan { scan.next=page+1; }
+                } else if reply["next"].is_null()&&page==revision.pages() {
+                    self.history_scan=None;
+                    // Every completed page used this exact revision. Confirm
+                    // once more after the final literal and before publishing.
+                    if complete_history_cache(&dir,&self.id,&folder,revision) &&
+                        account.probe_history_revision().ok().flatten()==Some(revision) &&
+                        json_file(&state).as_ref()==Some(&base_history_revision_json(revision)) &&
+                        !pending_transfer(&dir,&folder).exists() {
+                        let bytes=serde_json::to_vec(&history_revision_json(revision)).map_err(|_|"Cannot save history")?;
+                        if !matches_snapshot(&receipt,&bytes) {
+                            // The receipt is only an optimization; cache data
+                            // remains valid if its tiny metadata write fails.
+                            let _=write(&receipt,&bytes);
+                        }
+                    }
+                } else { self.history_scan=None; }
+            } else { self.history_scan=None; }
+        } else { self.history_scan=None; }
         result
     }
 
@@ -847,7 +964,15 @@ impl Cache {
         let current = dir.join("page");
         if let Some(epoch) = account.uid_validity() {
             page["uidValidity"] = json!(epoch);
-            page["revision"] = json!([epoch, folder.total, account.uid_next]);
+            // Existing navigation/offline ownership depends only on the
+            // sequence namespace. A flag-only MODSEQ change must not make
+            // unrefreshed but readable cached pages disappear.
+            page["revision"]=json!([epoch,folder.total,account.uid_next]);
+            if let Some(revision)=account.selected_history_revision().filter(|revision|
+                revision.epoch==epoch && Some(u64::from(revision.total))==folder.total &&
+                Some(revision.next)==account.uid_next) {
+                page["historyRevision"]=history_revision_json(revision);
+            }
             let state = folder_state(dir, &folder.id);
             let revision = serde_json::to_vec(&page["revision"])?;
             let changed = !matches_snapshot(&state, &revision);

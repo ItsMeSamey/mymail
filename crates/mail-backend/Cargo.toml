@@ -6,6 +6,7 @@ license = "MIT"
 publish = false
 
 [dependencies]
+base64 = "=0.22.1"
 io-email = { version = "=0.1.0", default-features = false, features = ["imap", "maildir", "client"] }
 io-imap = { version = "=0.1.0", default-features = false, features = ["client"] }
 mail-parser = "0.11"

@@ -53,6 +53,15 @@ struct Mailbox {
     selections: usize,
     envelope_fetches: usize,
     seen_uid: Option<u32>,
+    condstore: bool,
+    modseq: Option<u64>,
+    ambiguous_modseq: bool,
+    uid_next: u32,
+    strict_selections: usize,
+    condstore_bad: bool,
+    condstore_no: bool,
+    condstore_disconnect: bool,
+    conflicting_epoch: bool,
 }
 
 struct Script {
@@ -81,7 +90,7 @@ impl Write for Script {
                 self.trash = Some(cmd.contains("TRASH"));
             }
             let total = if self.trash == Some(true) { 8 - mailbox.total } else { mailbox.total };
-            if total == 0 {
+            if total == 0 && !mailbox.condstore {
                 return Err(io::ErrorKind::ConnectionReset.into());
             }
             let uid_for = |seq: u32| {
@@ -104,17 +113,48 @@ impl Write for Script {
             let advertised = |uid| if uid == 89 && eof_injected { exchange_original().len() + 60_000 } else { size };
             let response = match cmd.split_whitespace().next().unwrap() {
                 "LOGIN" => "",
+                "CAPABILITY" if mailbox.condstore => "* CAPABILITY IMAP4rev1 CONDSTORE\r\n",
                 "CAPABILITY" => "* CAPABILITY IMAP4rev1\r\n",
                 "LIST" if self.trash.is_some() => "* LIST () \"/\" INBOX\r\n* LIST (\\Trash) \"/\" Trash\r\n",
                 "LIST" => "* LIST () \"/\" INBOX\r\n",
                 "SELECT" => {
                     mailbox.selections += 1;
+                    let strict=cmd.ends_with("(CONDSTORE)");
+                    if strict {
+                        assert!(mailbox.condstore);
+                        mailbox.strict_selections+=1;
+                        if mailbox.condstore_disconnect {
+                            return Err(io::ErrorKind::ConnectionReset.into());
+                        }
+                        if mailbox.condstore_bad || mailbox.condstore_no {
+                            let status=if mailbox.condstore_bad{"BAD"}else{"NO"};
+                            write!(self.replies,"{tag} {status} fixture selection rejected\r\n").unwrap();
+                            continue;
+                        }
+                    }
                     write!(
                         self.replies,
                         "* {total} EXISTS\r\n* OK [UIDVALIDITY {}] epoch\r\n",
                         if self.trash == Some(true) { 77 } else { mailbox.epoch }
                     )
                     .unwrap();
+                    if mailbox.condstore {
+                        write!(self.replies,"* OK [UIDNEXT {}] next\r\n",mailbox.uid_next).unwrap();
+                    }
+                    if strict {
+                        match mailbox.modseq {
+                            Some(rev)=>write!(self.replies,"* OK [HIGHESTMODSEQ {rev}] revision\r\n").unwrap(),
+                            None=>write!(self.replies,"* OK [NOMODSEQ] unavailable\r\n").unwrap(),
+                        }
+                        if mailbox.ambiguous_modseq {
+                            // The dependency convenience SELECT silently
+                            // overwrites a duplicate and drops NOMODSEQ.
+                            write!(self.replies,"* OK [HIGHESTMODSEQ 10] duplicate\r\n* OK [NOMODSEQ] contradictory\r\n").unwrap();
+                        }
+                        if mailbox.conflicting_epoch {
+                            write!(self.replies,"* OK [UIDVALIDITY {}] contradictory epoch\r\n",mailbox.epoch+1).unwrap();
+                        }
+                    }
                     ""
                 }
                 "STATUS" => "* STATUS INBOX (MESSAGES 2 UNSEEN 2)\r\n",
@@ -221,9 +261,12 @@ impl Write for Script {
                 }
                 _ => panic!("unexpected command {cmd}"),
             };
+            // The real login coroutine consumes the tagged capability
+            // response and may never issue a separate CAPABILITY command.
+            let capabilities=if mailbox.condstore{"IMAP4rev1 CONDSTORE"}else{"IMAP4rev1"};
             write!(
                 self.replies,
-                "{response}{tag} OK [CAPABILITY IMAP4rev1] done\r\n"
+                "{response}{tag} OK [CAPABILITY {capabilities}] done\r\n"
             )
             .unwrap();
         }
@@ -242,6 +285,10 @@ impl Drop for Cleanup {
 }
 type Downloads = Arc<Mutex<Vec<Vec<u32>>>>;
 fn fixture(total: u32, user: &str) -> (Account, Arc<Mutex<Mailbox>>, Downloads) {
+    fixture_revision(total,user,None)
+}
+
+fn fixture_revision(total:u32,user:&str,modseq:Option<u64>) -> (Account,Arc<Mutex<Mailbox>>,Downloads) {
     let downloads = Arc::new(Mutex::new(Vec::new()));
     let mailbox = Arc::new(Mutex::new(Mailbox {
         total,
@@ -251,6 +298,15 @@ fn fixture(total: u32, user: &str) -> (Account, Arc<Mutex<Mailbox>>, Downloads) 
         selections: 0,
         envelope_fetches: 0,
         seen_uid: None,
+        condstore: modseq.is_some(),
+        modseq,
+        ambiguous_modseq:false,
+        uid_next:30000+total,
+        strict_selections:0,
+        condstore_bad:false,
+        condstore_no:false,
+        condstore_disconnect:false,
+        conflicting_epoch:false,
     }));
     let stream = Script {
         mailbox: mailbox.clone(),
@@ -275,6 +331,10 @@ fn connect(
     Arc<Mutex<Mailbox>>,
     Arc<Mutex<Vec<Vec<u32>>>>,
 ) {
+    connect_revision(total,None)
+}
+
+fn connect_revision(total:u32,modseq:Option<u64>) -> (Cleanup,Value,Client,Arc<Mutex<Mailbox>>,Downloads) {
     let root = std::env::temp_dir().join(format!(
         "bettermail-imap-offline-{total}-{}",
         std::process::id()
@@ -282,7 +342,7 @@ fn connect(
     fs::create_dir(&root).unwrap();
     let _cleanup = Cleanup(root.clone());
     let init = json!({"action":"cache","path":root.join("cache"),"dataAnchor":root,"dataPath":root.join("data"),"id":{"host":"imap.invalid","user":"fixture"}});
-    let (account, mailbox, downloads) = fixture(total, "fixture");
+    let (account, mailbox, downloads) = fixture_revision(total, "fixture", modseq);
     let mut client = Client::default();
     client.dispatch(init.clone()).unwrap();
     client.online = Some(account);
@@ -381,6 +441,189 @@ fn overstated_size_requires_matching_eof_and_repairs_truncated_offline_original(
     assert!(opened["body"].as_str().unwrap().contains("Message 89"));
     let handle = opened["original"]["id"].as_i64().unwrap();
     assert_eq!(offline.attachment_bytes(handle, original.len()).unwrap(), original.as_bytes());
+}
+
+#[test]
+fn condstore_completion_uses_one_select_and_repairs_missing_body() {
+    let (_cleanup, _, mut client, mailbox, downloads)=connect_revision(101,Some(10));
+    let step=|page:u32|json!({"action":"backfill","page":page});
+    for page in 1..=3 {
+        assert_eq!(client.dispatch(step(page)).unwrap()["next"],json!((page<3).then_some(page+1)));
+    }
+    let dir=client.cache.dir.as_ref().unwrap().clone();
+    let folder=client.online.as_ref().unwrap().folders[0].id.clone();
+    assert_eq!(json_file(&history_receipt(&dir,&folder)),Some(json!([42,101,30101,10])));
+    let body_fetches=downloads.lock().unwrap().len();
+    {
+        let mut server=mailbox.lock().unwrap();
+        server.selections=0;
+        server.envelope_fetches=0;
+    }
+    assert_eq!(client.dispatch(step(1)).unwrap()["next"],Value::Null);
+    {
+        let server=mailbox.lock().unwrap();
+        assert_eq!((server.selections,server.envelope_fetches),(1,0));
+    }
+    assert_eq!(downloads.lock().unwrap().len(),body_fetches);
+    // The durable receipt cannot bypass an actually damaged original.
+    let page=json_file(&page_file(&dir,&folder,3)).unwrap();
+    let body=dir.join(page["rows"][0]["doc"].as_str().unwrap());
+    fs::write(&body,b"").unwrap();
+    for number in 1..=3 {client.dispatch(step(number)).unwrap();}
+    assert_eq!(downloads.lock().unwrap().len(),body_fetches+1);
+    assert!(body.metadata().unwrap().len()>0);
+}
+
+#[test]
+fn condstore_flag_change_and_mid_scan_revision_never_reuse_old_completion() {
+    let (_cleanup, init, mut client, mailbox, _)=connect_revision(101,Some(10));
+    client.dispatch(json!({"action":"warm"})).unwrap();
+    let step=|page:u32|json!({"action":"backfill","page":page});
+    for page in 1..=3 {client.dispatch(step(page)).unwrap();}
+    let dir=client.cache.dir.as_ref().unwrap().clone();
+    let folder=client.online.as_ref().unwrap().folders[0].id.clone();
+    {
+        let mut server=mailbox.lock().unwrap();
+        server.modseq=Some(11);
+        server.seen_uid=Some(10001);
+    }
+    assert_eq!(client.dispatch(step(1)).unwrap()["next"],2);
+    // A flag-only revision must not invalidate the base navigation snapshot.
+    // The old page remains readable before its fresh flags are reconciled.
+    let mut offline=Client::default();
+    offline.dispatch(init).unwrap();
+    assert_eq!(offline.dispatch(json!({"action":"older"})).unwrap()["number"],2);
+    let old_page=offline.dispatch(json!({"action":"older"})).unwrap();
+    assert_eq!(old_page["number"],3);
+    assert_eq!(old_page["rows"][0]["read"],false);
+    assert!(offline.dispatch(json!({"action":"read","folder":0,"key":"imap:42:10001"})).is_ok());
+    // Changes during the scan prohibit completion at the successor epoch.
+    mailbox.lock().unwrap().modseq=Some(12);
+    for page in 2..=3 {client.dispatch(step(page)).unwrap();}
+    assert_eq!(json_file(&history_receipt(&dir,&folder)),Some(json!([42,101,30101,10])));
+    for page in 1..=3 {client.dispatch(step(page)).unwrap();}
+    assert_eq!(json_file(&history_receipt(&dir,&folder)),Some(json!([42,101,30101,12])));
+    assert_eq!(json_file(&page_file(&dir,&folder,3)).unwrap()["rows"][0]["read"],true);
+    // Server can disable MODSEQ for this mailbox without losing capability.
+    mailbox.lock().unwrap().modseq=None;
+    assert_eq!(client.dispatch(step(1)).unwrap()["next"],2);
+}
+
+#[test]
+fn contradictory_condstore_fields_do_not_authorize_completion_shortcut() {
+    let (_cleanup, _, mut client, mailbox, downloads)=connect_revision(101,Some(10));
+    let step=|page:u32|json!({"action":"backfill","page":page});
+    for page in 1..=3 {client.dispatch(step(page)).unwrap();}
+    let dir=client.cache.dir.as_ref().unwrap().clone();
+    let folder=client.online.as_ref().unwrap().folders[0].id.clone();
+    assert_eq!(json_file(&history_receipt(&dir,&folder)),Some(json!([42,101,30101,10])));
+    let old=downloads.lock().unwrap().len();
+    {
+        let mut server=mailbox.lock().unwrap();
+        server.ambiguous_modseq=true;
+        server.seen_uid=Some(10001);
+        server.envelope_fetches=0;
+    }
+    for page in 1..=3 {
+        assert_eq!(client.dispatch(step(page)).unwrap()["next"],json!((page<3).then_some(page+1)));
+    }
+    assert_eq!(mailbox.lock().unwrap().envelope_fetches,3);
+    assert_eq!(downloads.lock().unwrap().len(),old);
+    assert_eq!(json_file(&page_file(&dir,&folder,3)).unwrap()["rows"][0]["read"],true);
+    // Normal selected epoch remains valid; malformed revision is not a
+    // reason to break reading or refreshing real mail.
+    assert!(client.online.as_ref().unwrap().selection_valid());
+}
+
+#[test]
+fn condstore_expunge_reconciles_exact_deleted_uid_and_stable_uidnext() {
+    let (_cleanup, init, mut client, mailbox, _)=connect_revision(101,Some(10));
+    client.dispatch(json!({"action":"warm"})).unwrap();
+    let step=|page:u32|json!({"action":"backfill","page":page});
+    for page in 1..=3 {client.dispatch(step(page)).unwrap();}
+    let dir=client.cache.dir.as_ref().unwrap().clone();
+    let folder=client.online.as_ref().unwrap().folders[0].id.clone();
+    let old=json_file(&page_file(&dir,&folder,1)).unwrap();
+    let deleted=dir.join(old["rows"][0]["doc"].as_str().unwrap());
+    assert!(deleted.exists());
+    {
+        let mut server=mailbox.lock().unwrap();
+        server.total=100; // highest UID expunged, UIDNEXT never decreases
+        server.modseq=Some(11);
+        assert_eq!(server.uid_next,30101);
+    }
+    assert_eq!(client.dispatch(step(1)).unwrap()["next"],2);
+    assert!(!deleted.exists());
+    assert_eq!(client.dispatch(step(2)).unwrap()["next"],Value::Null);
+    assert_eq!(json_file(&history_receipt(&dir,&folder)),Some(json!([42,100,30101,11])));
+    let mut offline=Client::default();
+    offline.dispatch(init).unwrap();
+    assert!(offline.dispatch(json!({"action":"read","folder":0,"key":"imap:42:10101"})).is_err());
+    assert_eq!(client.dispatch(step(1)).unwrap()["next"],Value::Null);
+}
+
+#[test]
+fn empty_condstore_mailbox_completes_without_envelope_fetch() {
+    let (_cleanup, _, mut client, mailbox, downloads)=connect_revision(0,Some(10));
+    mailbox.lock().unwrap().selections=0;
+    let step=json!({"action":"backfill","page":1});
+    assert_eq!(client.dispatch(step.clone()).unwrap()["next"],Value::Null);
+    {
+        let account=client.online.as_ref().unwrap();
+        let folder=&account.folders[account.folder].id;
+        assert_eq!(json_file(&history_receipt(client.cache.dir.as_ref().unwrap(),folder)),Some(json!([42,0,30000,10])));
+    }
+    assert_eq!(client.dispatch(step).unwrap()["next"],Value::Null);
+    let server=mailbox.lock().unwrap();
+    assert_eq!((server.selections,server.envelope_fetches),(3,0));
+    assert!(downloads.lock().unwrap().is_empty());
+}
+
+#[test]
+fn explicit_condstore_bad_falls_back_once_but_no_or_disconnect_never_replays() {
+    {
+        let (_cleanup, _, mut client, mailbox, _)=connect_revision(101,Some(10));
+        {
+            let mut server=mailbox.lock().unwrap();
+            server.condstore_bad=true;
+            server.selections=0;
+            server.strict_selections=0;
+        }
+        client.dispatch(json!({"action":"backfill","page":1})).unwrap();
+        client.dispatch(json!({"action":"backfill","page":1})).unwrap();
+        let server=mailbox.lock().unwrap();
+        assert_eq!((server.selections,server.strict_selections),(3,1));
+        assert!(client.online.as_ref().unwrap().selected_history_revision().is_none());
+    }
+    for disconnect in [false,true] {
+        let (_cleanup, _, mut client, mailbox, _)=connect_revision(101,Some(10));
+        {
+            let mut server=mailbox.lock().unwrap();
+            server.condstore_no=!disconnect;
+            server.condstore_disconnect=disconnect;
+            server.selections=0;
+            server.strict_selections=0;
+        }
+        assert!(client.dispatch(json!({"action":"backfill","page":1})).is_err());
+        assert!(!client.online.as_ref().unwrap().selection_valid());
+        let server=mailbox.lock().unwrap();
+        assert_eq!((server.selections,server.strict_selections),(1,1));
+    }
+}
+
+#[test]
+fn contradictory_uidvalidity_never_authorizes_fetch_or_stale_selection() {
+    let (_cleanup, _, mut client, mailbox, _)=connect_revision(101,Some(10));
+    {
+        let mut server=mailbox.lock().unwrap();
+        server.conflicting_epoch=true;
+        server.selections=0;
+        server.envelope_fetches=0;
+    }
+    assert!(client.dispatch(json!({"action":"backfill","page":1})).is_err());
+    assert!(!client.online.as_ref().unwrap().selection_valid());
+    let server=mailbox.lock().unwrap();
+    assert_eq!((server.selections,server.envelope_fetches),(1,0));
 }
 
 #[test]

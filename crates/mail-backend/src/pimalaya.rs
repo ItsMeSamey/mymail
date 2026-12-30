@@ -383,17 +383,197 @@ pub mod live {
         rows: &'a [Envelope],
     }
 
-    fn remote_page(imap: &mut ImapClientStd, folder: &str, page: u32, known: Option<KnownPage<'_>>)
-        -> Result<(u32, u32, Option<u32>, Vec<Envelope>), &'static str> {
-        use io_email::envelope::imap::diff::{envelope_from_items,new_message_item_names};
-        use io_imap::types::fetch::{MacroOrMessageDataItemNames as Names, MessageDataItem as Item, MessageDataItemName as Name};
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub struct HistoryRevision {
+        pub epoch: u32,
+        pub total: u32,
+        pub next: u32,
+        pub modseq: u64,
+    }
+
+    impl HistoryRevision {
+        pub fn pages(self) -> u32 { self.total.div_ceil(PAGE).max(1) }
+    }
+
+    // The dependency's SELECT convenience result collapses duplicates and
+    // drops NOMODSEQ. Keep the exact typed response for completion receipts.
+    // This uses the same command codec and authenticated stream, not another
+    // connection or a second SELECT.
+    struct StrictHistorySelect(io_imap::send::SendImapCommand<io_imap::codec::CommandCodec>);
+
+    type SelectedHistory = (u32, u32, Option<u32>, Option<HistoryRevision>);
+
+    fn wire_mailbox_name(name: &str) -> String {
+        use base64::{Engine, engine::general_purpose::STANDARD_NO_PAD};
+        // RFC3501 modified UTF-7. Printable ASCII stays literal (except
+        // ampersand); every other contiguous Unicode run is UTF-16BE with
+        // modified base64. The library's encoder is private.
+        let mut out=String::with_capacity(name.len());
+        let mut chars=name.chars().peekable();
+        while let Some(ch)=chars.next() {
+            if (' '..='~').contains(&ch) {
+                if ch=='&' {out.push_str("&-");} else {out.push(ch);}
+                continue;
+            }
+            let mut bytes=Vec::new();
+            let mut pending=Some(ch);
+            while let Some(c)=pending {
+                let mut units=[0;2];
+                for unit in c.encode_utf16(&mut units) {bytes.extend_from_slice(&unit.to_be_bytes());}
+                pending=if chars.peek().is_some_and(|next|!(' '..='~').contains(next)){chars.next()}else{None};
+            }
+            out.push('&');
+            out.push_str(&STANDARD_NO_PAD.encode(bytes).replace('/',","));
+            out.push('-');
+        }
+        out
+    }
+
+    impl io_imap::coroutine::ImapCoroutine for StrictHistorySelect {
+        type Yield=io_imap::coroutine::ImapYield;
+        type Return=Result<Option<SelectedHistory>,io_imap::rfc3501::select::ImapMailboxSelectError>;
+
+        fn resume(&mut self, f:&mut io_imap::codec::fragmentizer::Fragmentizer,
+                  arg:Option<&[u8]>) -> io_imap::coroutine::ImapCoroutineState<Self::Yield,Self::Return> {
+            use io_imap::{coroutine::ImapCoroutineState as State, rfc3501::select::ImapMailboxSelectError as Error,
+                types::response::{Code,Data,StatusKind}};
+            let response=io_imap::imap_try!(&mut self.0,f,arg);
+            if let Some(bye)=response.bye {return State::Complete(Err(Error::Bye(bye.text.to_string())));}
+            let Some(tagged)=response.tagged else{return State::Complete(Err(Error::MissingTagged))};
+            match tagged.body.kind {
+                StatusKind::No=>return State::Complete(Err(Error::No(tagged.body.text.to_string()))),
+                StatusKind::Bad=>return State::Complete(Err(Error::Bad(tagged.body.text.to_string()))),
+                StatusKind::Ok=>{}
+            }
+            let (mut total,mut epoch,mut next,mut modseq)=(None,None,None,None);
+            let mut ambiguous=false;
+            for data in response.data {
+                match data {
+                    Data::Exists(value)=>ambiguous|=total.replace(value).is_some(),
+                    Data::Fetch{..}|Data::Vanished{..}=>ambiguous=true,
+                    _=>{}
+                }
+            }
+            for status in response.untagged {
+                if status.kind!=StatusKind::Ok {continue;}
+                match status.code {
+                    Some(Code::UidValidity(value))=>{
+                        let prior=epoch.replace(value.get());
+                        if prior.is_some_and(|n|n!=value.get()) {return State::Complete(Ok(None));}
+                        ambiguous|=prior.is_some();
+                    },
+                    Some(Code::UidNext(value))=>ambiguous|=next.replace(value.get()).is_some(),
+                    Some(Code::HighestModSeq(value))=>ambiguous|=modseq.replace(value.get()).is_some(),
+                    Some(Code::NoModSeq)=>ambiguous=true,
+                    _=>{}
+                }
+            }
+            // These fields are expected in untagged SELECT data. A second
+            // tagged scalar or NOMODSEQ cannot prove a stable revision.
+            if let Some(Code::UidValidity(value))=&tagged.body.code {
+                if epoch.is_some_and(|n|n!=value.get()) {return State::Complete(Ok(None));}
+            }
+            if matches!(tagged.body.code,Some(Code::UidValidity(_)|Code::UidNext(_)|Code::HighestModSeq(_)|Code::NoModSeq)) {
+                ambiguous=true;
+            }
+            let result=epoch.zip(total).map(|(epoch,total)|{
+                let revision=if ambiguous{None}else{next.zip(modseq)
+                    .filter(|(_,modseq)|*modseq>0).map(|(next,modseq)|HistoryRevision{epoch,total,next,modseq})};
+                (epoch,total,next,revision)
+            });
+            State::Complete(Ok(result))
+        }
+    }
+
+    fn select_revision(imap: &mut ImapClientStd, folder: &str)
+        -> Result<SelectedHistory, &'static str> {
+        use io_imap::{client::ImapClientStdError, codec::CommandCodec,
+            rfc3501::select::ImapMailboxSelectError, send::SendImapCommand,
+            types::{command::{Command,CommandBody,SelectParameter},core::TagGenerator,response::Capability}};
         let mailbox=io_email::imap::convert::parse_mailbox(folder).map_err(|_|"Folder unavailable")?;
+        if imap.capabilities.contains(&Capability::CondStore) {
+            let wire=wire_mailbox_name(folder);
+            let mailbox=io_email::imap::convert::parse_mailbox(&wire).map_err(|_|"Folder unavailable")?;
+            let command=Command{tag:TagGenerator::new().generate(),
+                body:CommandBody::Select{mailbox,parameters:vec![SelectParameter::CondStore]}};
+            match imap.inner.run(StrictHistorySelect(SendImapCommand::new(CommandCodec::new(),command))) {
+                Ok(result)=>return result.ok_or("Mailbox identity unavailable. Refresh the mailbox."),
+                Err(ImapClientStdError::MailboxSelect(ImapMailboxSelectError::Bad(_)))=>{
+                    // Explicit command rejection on this authenticated connection:
+                    // preserve the prior ordinary SELECT path without repeated
+                    // attempts. Never retry NO, EOF or an unresolved response.
+                    imap.capabilities.retain(|capability|capability!=&Capability::CondStore);
+                }
+                Err(_)=>return Err("Cannot load messages"),
+            }
+        }
+        // Servers without CONDSTORE keep the exact prior ordinary SELECT.
         let selected=imap.inner.select(mailbox).map_err(|_|"Cannot load messages")?;
         let epoch=selected.uid_validity.ok_or("Mailbox identity unavailable. Refresh the mailbox.")?.get();
         let exists=selected.exists.ok_or("Cannot load messages")?;
-        let next=selected.uid_next.map(|v| v.get());
+        Ok((epoch,exists,selected.uid_next.map(|v|v.get()),None))
+    }
+
+    #[test]
+    fn modified_utf7_history_mailbox_preserves_wire_identity() {
+        assert_eq!(wire_mailbox_name("INBOX"),"INBOX");
+        assert_eq!(wire_mailbox_name("A&B"),"A&-B");
+        assert_eq!(wire_mailbox_name("台北"),"&U,BTFw-");
+        assert_eq!(wire_mailbox_name("~peter/mail/台北/日本語"),"~peter/mail/&U,BTFw-/&ZeVnLIqe-");
+        assert_eq!(wire_mailbox_name("a😀&b"),"a&2D3eAA-&-b");
+    }
+
+    #[test]
+    fn strict_history_select_uses_the_same_actual_wire_mailbox_as_normal_select() {
+        use std::{collections::VecDeque,io,sync::{Arc,Mutex}};
+        use io_imap::types::response::Capability;
+        struct Wire { reply:VecDeque<u8>, pending:Vec<u8>, commands:Arc<Mutex<Vec<String>>> }
+        impl Read for Wire {
+            fn read(&mut self,out:&mut[u8])->io::Result<usize> {
+                let n=out.len().min(self.reply.len());
+                for byte in &mut out[..n] {*byte=self.reply.pop_front().unwrap();}
+                Ok(n)
+            }
+        }
+        impl Write for Wire {
+            fn write(&mut self,bytes:&[u8])->io::Result<usize> {
+                self.pending.extend_from_slice(bytes);
+                while let Some(end)=self.pending.windows(2).position(|v|v==b"\r\n") {
+                    let line=String::from_utf8(self.pending.drain(..end+2).collect()).unwrap();
+                    let (tag,cmd)=line.trim_end().split_once(' ').unwrap();
+                    self.commands.lock().unwrap().push(cmd.to_owned());
+                    self.reply.extend(format!("* 1 EXISTS\r\n* OK [UIDVALIDITY 42] epoch\r\n* OK [UIDNEXT 8] next\r\n* OK [HIGHESTMODSEQ 11] revision\r\n{tag} OK selected\r\n").bytes());
+                }
+                Ok(bytes.len())
+            }
+            fn flush(&mut self)->io::Result<()>{Ok(())}
+        }
+        let run=|name:&str,strict:bool| {
+            let commands=Arc::new(Mutex::new(Vec::new()));
+            let wire=Wire{reply:VecDeque::new(),pending:Vec::new(),commands:commands.clone()};
+            let mut imap=ImapClientStd::new(wire);
+            if strict {imap.capabilities.push(Capability::CondStore);}
+            let (epoch,total,next,revision)=select_revision(&mut imap,name).unwrap();
+            assert_eq!((epoch,total,next),(42,1,Some(8)));
+            assert_eq!(revision,strict.then_some(HistoryRevision{epoch:42,total:1,next:8,modseq:11}));
+            let mut sent=commands.lock().unwrap();
+            assert_eq!(sent.len(),1);
+            sent.pop().unwrap()
+        };
+        for name in ["INBOX","Project Report","A&B","台北","~peter/mail/台北/日本語","a😀&b","name-with-\"quote"] {
+            let ordinary=run(name,false);
+            let strict=run(name,true);
+            assert_eq!(strict.strip_suffix(" (CONDSTORE)"),Some(ordinary.as_str()),"{name}");
+        }
+    }
+
+    fn remote_page(imap: &mut ImapClientStd, folder: &str, page: u32, known: Option<KnownPage<'_>>)
+        -> Result<(u32, u32, Option<u32>, Option<HistoryRevision>, Vec<Envelope>), &'static str> {
+        use io_email::envelope::imap::diff::{envelope_from_items,new_message_item_names};
+        use io_imap::types::fetch::{MacroOrMessageDataItemNames as Names, MessageDataItem as Item, MessageDataItemName as Name};
+        let (epoch,exists,next,revision)=select_revision(imap,folder)?;
         let skip=page.max(1).saturating_sub(1).saturating_mul(PAGE);
-        if skip>=exists{return Ok((epoch,exists,next,Vec::new()));}
+        if skip>=exists{return Ok((epoch,exists,next,revision,Vec::new()));}
         let end=exists-skip;
         let start=end.saturating_sub(PAGE-1).max(1);
         let window=format!("{start}:{end}");
@@ -436,7 +616,7 @@ pub mod live {
         }
         if rows.len() != (end - start + 1) as usize { return Err("Mailbox changed. Refresh the mailbox."); }
         rows.sort_by_key(|row| core::cmp::Reverse(row.id.parse::<u32>().unwrap()));
-        Ok((epoch,exists,next,rows))
+        Ok((epoch,exists,next,revision,rows))
     }
 
     #[cfg(test)]
@@ -494,8 +674,8 @@ pub mod live {
             if epoch.is_some(){assert!(commands[1].starts_with("FETCH ")&&commands[1].contains("UID")&&commands[1].contains("RFC822.SIZE"));}
             result
         };
-        let (first,_,_,old)=run(Some(11),0).unwrap();
-        let (second,_,_,new)=run(Some(22),0).unwrap();
+        let (first,_,_,_,old)=run(Some(11),0).unwrap();
+        let (second,_,_,_,new)=run(Some(22),0).unwrap();
         assert_eq!(old[0].id,"7");assert_eq!(new[0].id,"7");
         assert_eq!(stable_key(false,Some(first),&old[0].id).as_deref(),Some("imap:11:7"));
         assert_eq!(stable_key(false,Some(second),&new[0].id).as_deref(),Some("imap:22:7"));
@@ -610,6 +790,7 @@ pub mod live {
         // Validity is from the exact SELECT preceding the visible FETCH.
         uid_validity: Option<u32>,
         pub uid_next: Option<u32>,
+        history_revision: Option<HistoryRevision>,
         pub history_changed: bool,
         pub history_offline: bool,
         imap_selection_valid: bool,
@@ -728,6 +909,7 @@ pub mod live {
                 counts: AccountCounts::default(),
                 uid_validity: None,
                 uid_next: None,
+                history_revision: None,
                 history_changed: false,
                 history_offline: false,
                 imap_selection_valid: false,
@@ -773,7 +955,8 @@ pub mod live {
                 self.imap_selection_valid=false;
                 self.history_offline = false;
                 imap.auto_select=true;
-                let (epoch,total,next,rows)=remote_page(imap,&target.id,page,known)?;
+                let (epoch,total,next,revision,rows)=remote_page(imap,&target.id,page,known)?;
+                self.history_revision=revision;
                 self.uid_next = next;
                 self.history_changed = false;
                 target.total = Some(total.into());
@@ -824,7 +1007,7 @@ pub mod live {
             // The previous view remains eligible for local reads only. A
             // failed SELECT must never authorize UID FETCH or STORE.
             self.history_offline = true;
-            let (epoch, total, next, rows) = remote_page(imap, &self.folders[self.folder].id, page, known)?;
+            let (epoch, total, next, revision, rows) = remote_page(imap, &self.folders[self.folder].id, page, known)?;
             self.history_offline = false;
             if self.uid_validity != Some(epoch) { return Err("Mailbox changed. Refresh the mailbox."); }
             self.imap_selection_valid = true;
@@ -832,8 +1015,9 @@ pub mod live {
             let number = std::mem::replace(&mut self.page, page);
             let count = self.folders[self.folder].total.replace(total.into());
             let uid_next = std::mem::replace(&mut self.uid_next, next);
+            let old_revision = std::mem::replace(&mut self.history_revision, revision);
             // Old interactive rows must not overwrite a newer history snapshot.
-            self.history_changed |= count != Some(total.into()) || uid_next != next;
+            self.history_changed |= count != Some(total.into()) || uid_next != next || old_revision != revision;
             let previews = std::mem::take(&mut self.previews);
             let pending = self.pending_seen.take();
             let original = self.disk_only.take();
@@ -842,10 +1026,30 @@ pub mod live {
             self.page = number;
             self.folders[self.folder].total = count;
             self.uid_next = uid_next;
+            self.history_revision = old_revision;
             self.previews = previews;
             self.pending_seen = pending;
             self.disk_only = original;
             Ok(result)
+        }
+
+        pub fn selected_history_revision(&self) -> Option<HistoryRevision> {
+            self.history_revision
+        }
+
+        // A fresh SELECT, never cached scalar status. A failed selection is
+        // not an authorization to issue stale UID operations.
+        pub fn probe_history_revision(&mut self) -> Result<Option<HistoryRevision>, &'static str> {
+            self.require_selection()?;
+            let imap=self.client.imap.as_mut().ok_or("IMAP unavailable")?;
+            self.imap_selection_valid=false;
+            self.history_offline=true;
+            let (epoch,total,next,revision)=select_revision(imap,&self.folders[self.folder].id)?;
+            self.history_offline=false;
+            if self.uid_validity != Some(epoch) { return Err("Mailbox changed. Refresh the mailbox."); }
+            self.imap_selection_valid=true;
+            self.history_changed |= self.folders[self.folder].total != Some(total.into()) || self.uid_next != next || self.history_revision != revision;
+            Ok(revision)
         }
 
         pub fn selection_valid(&self)->bool{
@@ -1111,6 +1315,7 @@ pub mod live {
                     transfer_local(&root.join(from), &root.join(to), keys, copy).is_ok()
                 } else {
                     before_imap(from, to);
+                    if !copy { self.history_revision=None; }
                     if copy {
                         self.client.copy_messages(from, to, keys).is_ok()
                     } else {
@@ -1141,6 +1346,7 @@ pub mod live {
                     return Ok(());
                 }
                 let flag = Flag::from_iana(kind);
+                self.history_revision=None;
                 self.client.store_flags(from, keys, core::slice::from_ref(&flag),
                     if enabled { FlagOp::Add } else { FlagOp::Remove })
                     .map_err(|_| "Could not update selection")?;
@@ -1184,6 +1390,7 @@ pub mod live {
                 }
             }
             let op = if enabled { FlagOp::Add } else { FlagOp::Remove };
+            self.history_revision=None;
             self.client
                 .store_flags(&folder.id, &[row.id.as_str()], core::slice::from_ref(&flag), op)
                 .map_err(|_| "Could not update message flags. Refresh to check.")?;
@@ -1204,6 +1411,9 @@ pub mod live {
             self.require_selection()?;
             if self.local.is_some() { return self.set_seen(index, true); }
             if !self.rows[index].flags.iter().any(|f| f.is_seen()) {
+                // A pending optimistic Seen row is not a wire-verified
+                // history snapshot, even before its STORE is transmitted.
+                self.history_revision=None;
                 self.pending_seen = Some(index);
             }
             Ok(())
