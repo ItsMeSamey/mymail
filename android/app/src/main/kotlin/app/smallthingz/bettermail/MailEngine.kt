@@ -598,7 +598,8 @@ internal class MailModel @JvmOverloads constructor(
             } else {
                 val mutation = refreshMutations.take()
                 if (mutation != null) {
-                    val target = mutation.resolve(messageKeys(current), folderKeys(current), current.optBoolean("trash"))
+                    val folders = if (mutation.operation.needsTarget) folderKeys(current) else emptyList()
+                    val target = mutation.resolve(messageKeys(current), folders, current.optBoolean("trash"))
                     if (target == null || (target >= 0 && target == current.optInt("folder", -1))) {
                         refreshMutations.clear()
                         error("Queued mail actions not sent: message or destination changed. Try again.")
@@ -1600,8 +1601,7 @@ internal class MailModel @JvmOverloads constructor(
         if (preview != null || operationKind.value != OperationKind.REFRESH || localDraftBusy.value || deferredNavigation.hasPending) return false
         val current = page.value
         if (!liveMailbox(current)) return false
-        val rows = messageKeys(current)
-        val folders = folderKeys(current)
+        var folders = emptyList<String?>()
         val mutation = when (action) {
             "star", "seen" -> {
                 if (path != null || changes != null) return false
@@ -1623,6 +1623,7 @@ internal class MailModel @JvmOverloads constructor(
                 val target = if (operation.needsTarget) {
                     val index = changes?.opt("destination") as? Int ?: return false
                     if (index == current.optInt("folder", -1)) return false
+                    folders = folderKeys(current)
                     folders.getOrNull(index) ?: return false
                 } else {
                     if (changes != null && changes.has("destination") && !changes.isNull("destination")) return false
@@ -1632,7 +1633,7 @@ internal class MailModel @JvmOverloads constructor(
             }
             else -> return false
         }
-        if (mutation.resolve(rows, folders, current.optBoolean("trash")) == null ||
+        if (mutation.resolve(messageKeys(current), folders, current.optBoolean("trash")) == null ||
             !refreshMutations.offer(scope(current), readerEpoch, mutation)) return false
         return true
     }

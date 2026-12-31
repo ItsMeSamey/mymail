@@ -34,6 +34,20 @@ fun main() {
     check(move.resolve(listOf("uidvalidity-10:7"), listOf("archive","archive")) == null)
     check(move.copy(keys=listOf("uidvalidity-10:7","uidvalidity-10:7")).resolve(listOf("uidvalidity-10:7"), listOf("archive")) == null)
     check(flag.copy(targetKey="archive").resolve(listOf("uidvalidity-10:7"), listOf("archive")) == null)
+    val batch = move.copy(keys = List(500) { "key:$it" })
+    val rows = object : AbstractList<String?>() {
+        var reads = 0
+        override val size = 3000
+        override fun get(index: Int): String {
+            reads++
+            return "key:${size - index - 1}"
+        }
+    }
+    check(batch.resolve(rows, listOf(null, "archive")) == 1 && rows.reads == rows.size)
+    check(batch.resolve(batch.keys + "key:0", listOf("archive")) == null)
+    check(batch.resolve(batch.keys.drop(1) + "unrelated", listOf("archive")) == null)
+    check(batch.resolve(batch.keys + listOf(null, "other", "other"), listOf("archive")) == 0)
+    check(batch.copy(keys = listOf("a", "a")).resolve(listOf("a", "b"), listOf("archive")) == null)
     check(RefreshMutation.parse("connect") == null && RefreshMutation.parse("submit") == null)
     fun refused(target: MailNavigationScope, origin: Any?, readerEpoch: Long, live: Boolean) {
         check(queue.offer(source, 4, move))

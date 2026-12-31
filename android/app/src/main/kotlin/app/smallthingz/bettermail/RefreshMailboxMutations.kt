@@ -15,13 +15,44 @@ internal data class QueuedMailboxMutation(
     val keys: List<String>,
     val targetKey: String?,
 ) {
+    private fun uniqueIndex(values: List<String?>, key: String): Int? {
+        var found = -1
+        for ((index, value) in values.withIndex()) {
+            if (value != key) continue
+            if (found >= 0) return null
+            found = index
+        }
+        return found.takeIf { it >= 0 }
+    }
+
+    // Validate once at admission and again on the refreshed snapshot. Never
+    // stop at the last match: a later duplicate invalidates the entire batch.
+    private fun matchesRows(rows: List<String?>): Boolean {
+        if (keys.isEmpty() || keys.size > rows.size) return false
+        if (keys.size == 1) return keys[0].isNotEmpty() && uniqueIndex(rows, keys[0]) != null
+        val seen = HashMap<String, Boolean>(keys.size)
+        for (key in keys) if (key.isEmpty() || seen.put(key, false) != null) return false
+        var remaining = keys.size
+        for (row in rows) {
+            if (row == null) continue
+            when (seen[row]) {
+                null -> continue
+                true -> return false
+                false -> {
+                    seen[row] = true
+                    remaining--
+                }
+            }
+        }
+        return remaining == 0
+    }
+
     fun resolve(rows: List<String?>, folders: List<String?>, trashAvailable: Boolean = true): Int? {
-        if (keys.isEmpty() || keys.any(String::isEmpty) || keys.toSet().size != keys.size ||
-            keys.any { key -> rows.count { it == key } != 1 }) return null
         if (operation == RefreshMutation.TRASH && !trashAvailable) return null
+        if (!matchesRows(rows)) return null
         if (!operation.needsTarget) return if (targetKey == null) NO_TARGET else null
         val key = targetKey?.takeIf(String::isNotEmpty) ?: return null
-        return if (folders.count { it == key } == 1) folders.indexOf(key) else null
+        return uniqueIndex(folders, key)
     }
     companion object { const val NO_TARGET = -1 }
 }
