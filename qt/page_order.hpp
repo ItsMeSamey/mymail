@@ -19,18 +19,20 @@ struct Item final : QListWidgetItem {
 inline bool apply(QListWidget &list, int order) {
     if (list.count() < 2) return false;
     QVector<Item *> source(list.count());
-    QSet<Item *> hidden;
     for (int i = 0; i < list.count(); ++i) {
         auto *item = dynamic_cast<Item *>(list.item(i));
         if (!item || item->sourceIndex < 0 || item->sourceIndex >= source.size() || source[item->sourceIndex])
             return false;
         source[item->sourceIndex] = item;
-        if (item->isHidden()) hidden.insert(item);
     }
     // Thread IDs are scoped to one mailbox. Start from the server order every
     // time so a tie never inherits the preceding sort choice.
-    struct Group { QList<Item *> items; QString text; qint64 date; bool missing; };
+    // Link members by source index in one buffer, avoiding a heap allocation
+    // per thread (including every standalone message).
+    QVector<int> next(source.size(), -1);
+    struct Group { int first, last; QString text; qint64 date; bool missing; };
     QVector<Group> groups;
+    groups.reserve(source.size());
     QHash<QPair<int,QString>, int> threads;
     for (auto *item : source) {
         const auto &row = item->row;
@@ -39,16 +41,23 @@ inline bool apply(QListWidget &list, int order) {
             const auto key = qMakePair(row.value("accountIndex").toInt(-1), thread);
             const auto index = threads.value(key, -1);
             if (index >= 0) {
-                groups[index].items.append(item);
+                auto &group = groups[index];
+                next[group.last] = item->sourceIndex;
+                group.last = item->sourceIndex;
                 continue;
             }
             threads.insert(key, groups.size());
         }
-        const auto date = row.value("date");
-        const auto text = order == Sender || order == Subject ?
-            row.value(order == Sender ? "sender" : "subject").toString() : QString();
-        groups.append({{item}, text, date.toInteger(), order == Sender || order == Subject ?
-            text.trimmed().isEmpty() : !date.isDouble()});
+        Group group{item->sourceIndex, item->sourceIndex, {}, 0, false};
+        if (order == Sender || order == Subject) {
+            group.text = row.value(order == Sender ? "sender" : "subject").toString();
+            group.missing = group.text.trimmed().isEmpty();
+        } else if (order != Server) {
+            const auto date = row.value("date");
+            group.date = date.toInteger();
+            group.missing = !date.isDouble();
+        }
+        groups.append(std::move(group));
     }
     if (order != Server) std::stable_sort(groups.begin(), groups.end(), [order](const Group &a, const Group &b) {
         if (a.missing != b.missing) return !a.missing;
@@ -58,14 +67,17 @@ inline bool apply(QListWidget &list, int order) {
     });
     int rank = 0;
     bool changed = false;
-    for (const auto &group : groups) for (auto *item : group.items) {
+    for (const auto &group : groups) for (int i = group.first; i >= 0; i = next[i]) {
+        auto *item = source[i];
         if (list.item(rank) != item) changed = true;
         item->rank = rank++;
     }
     if (!changed) return false;
+    QBitArray hidden(source.size());
+    for (auto *item : source) hidden.setBit(item->sourceIndex, item->isHidden());
     const QSignalBlocker block(&list);
     list.sortItems();
-    for (auto *item : source) item->setHidden(hidden.contains(item));
+    for (auto *item : source) item->setHidden(hidden.testBit(item->sourceIndex));
     return true;
 }
 }

@@ -901,6 +901,15 @@ int main(int argc, char **argv) {
         if (order(MailPageOrder::Newest) != "10243" || order(MailPageOrder::Oldest) != "02413" ||
             order(MailPageOrder::Subject) != "41023" || order(MailPageOrder::Sender) != "14023" ||
             order(MailPageOrder::Server) != "02134") return 98;
+        auto *filtered = view.item(1);
+        filtered->setHidden(true);
+        auto *selected = view.item(2);
+        view.setCurrentItem(selected);
+        append(0, "x", "A", "D", 600);
+        if (order(MailPageOrder::Newest) != "102543" || !filtered->isHidden() ||
+            view.currentItem() != selected || !selected->isSelected() || selected->isHidden() ||
+            MailPageOrder::apply(view, MailPageOrder::Newest) ||
+            order(MailPageOrder::Server) != "025134" || !filtered->isHidden()) return 98;
         std::puts("SETTINGS_PAGE_ORDER PASS");
     }
     const QJsonObject inboxFolder{{"name", "Inbox"}, {"key", "INBOX"}};
