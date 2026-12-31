@@ -768,11 +768,11 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
     });
     split->setSizes(preferred);
     QObject::connect(split, &QSplitter::splitterMoved, [&] {
-        if (!compact && !folded) preferred[0] = split->sizes().at(0);
-        if (!compact) {
-            preferred[1] = split->sizes().at(1);
-            preferred[2] = split->sizes().at(2);
-        }
+        if (compact) return;
+        const auto sizes = split->sizes();
+        if (!folded) preferred[0] = sizes.at(0);
+        preferred[1] = sizes.at(1);
+        preferred[2] = sizes.at(2);
     });
     QTimer noticeTime;
     noticeTime.setSingleShot(true);
@@ -1086,9 +1086,13 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
     auto removed = [&](const QJsonValue &key) {
         return (!moves.isEmpty() || !appliedMoves.isEmpty()) && masked(state.value("draftOwner").toObject(), accountSource(), key.toString());
     };
+    auto filteredOut = [&](QListWidgetItem *item) {
+        const auto query = filter->text();
+        return !query.isEmpty() && !item->text().contains(query, Qt::CaseInsensitive);
+    };
     auto hidden = [&](QListWidgetItem *item) {
-        return removed(item->data(MailSelection::StableKeyRole).toString()) ||
-            !item->text().contains(filter->text(), Qt::CaseInsensitive);
+        if (moves.isEmpty() && appliedMoves.isEmpty()) return filteredOut(item);
+        return removed(item->data(MailSelection::StableKeyRole).toString()) || filteredOut(item);
     };
     auto background = [&] { return operation == "refresh" || operation == "renew" || committing; };
     std::function<void()> drainMoves;
@@ -1205,9 +1209,10 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
         return targets;
     };
     auto hiddenUnified = [&](QListWidgetItem *item) {
+        if (moves.isEmpty() && appliedMoves.isEmpty()) return filteredOut(item);
         const auto index = item->data(Qt::UserRole).toInt();
-        return ((!moves.isEmpty() || !appliedMoves.isEmpty()) && masked(accountAt(index), unifiedSource(index), item->data(MailSelection::StableKeyRole).toString())) ||
-            !item->text().contains(filter->text(), Qt::CaseInsensitive);
+        return masked(accountAt(index), unifiedSource(index), item->data(MailSelection::StableKeyRole).toString()) ||
+            filteredOut(item);
     };
     auto filterInbox = [&] {
         for (int i = 0; i < inboxRows->count(); ++i) {
@@ -3453,6 +3458,8 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
                 inboxRows->clear();
                 if (!local) appliedMoves.clear();
                 QSet<int> missingSnippets;
+                const QLocale inboxLocale;
+                const auto inboxToday = QDate::currentDate();
                 for (const auto &value : result.value("rows").toArray()) {
                     const auto row = value.toObject();
                     const int index = row.value("accountIndex").toInt(-1);
@@ -3476,7 +3483,7 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
                     item->setData(Qt::UserRole, index);
                     item->setData(Qt::UserRole + 12, label);
                     item->setData(MailSelection::StableKeyRole, row["key"].toString());
-                    labelMessage(item, QLocale(), QDate::currentDate());
+                    labelMessage(item, inboxLocale, inboxToday);
                     auto font = inboxRows->font();
                     font.setBold(!row["read"].toBool(true));
                     item->setFont(font);
