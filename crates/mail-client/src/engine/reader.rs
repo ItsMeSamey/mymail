@@ -337,19 +337,19 @@ fn write_span(
     pre: bool,
     paper: Option<Rgb>,
 ) -> Option<()> {
-    write_span_run(html, span, url, pre, paper, true)
+    write_span_run(html, span, url, pre, paper, true, &mut String::new())
 }
 
 fn write_span_run(
     html: &mut String, span: &Span, url: Option<&str>, pre: bool,
-    paper: Option<Rgb>, wrap_link: bool,
+    paper: Option<Rgb>, wrap_link: bool, prefix: &mut String,
 ) -> Option<()> {
     if !room_for_html(html, span.text.len()) {
         return None;
     }
     // Only the bounded attribute prefix is assembled separately; message
     // text still streams directly into the checked document.
-    let mut prefix = String::new();
+    prefix.clear();
     if let Some(url) = url.filter(|_| wrap_link) {
         write!(
             prefix,
@@ -374,10 +374,10 @@ fn write_span_run(
     if styled {
         prefix.push_str("<span style=\"");
         if let Some(bg) = span.background {
-            css_color(&mut prefix, "background-color", bg)?;
+            css_color(prefix, "background-color", bg)?;
         }
         if let Some(bg) = effective_paper.filter(|_| explicit_color) {
-            css_color(&mut prefix, "color", readable_color(bg, span.color))?;
+            css_color(prefix, "color", readable_color(bg, span.color))?;
         }
         if let Some(size) = span.size {
             let percent = (u16::from(size) * 100 / 16).clamp(70, 250);
@@ -387,11 +387,11 @@ fn write_span_run(
             write!(prefix, "font-weight:{};", weight.clamp(100, 900)).ok()?;
         }
         if let Some(font) = &span.font {
-            css_font(&mut prefix, font)?;
+            css_font(prefix, font)?;
         }
         prefix.push_str("\">");
     }
-    push_html(html, &prefix)?;
+    push_html(html, prefix)?;
     let styles = [
         (span.bold && span.weight.is_none(), "b"),
         (span.italic, "i"),
@@ -421,6 +421,8 @@ fn write_inline_spans(
     pre: bool, paper: Option<Rgb>,
 ) -> Option<()> {
     let mut index = 0;
+    // Reuse attribute storage across runs, never across messages.
+    let mut prefix = String::new();
     while let Some(span) = spans.get(index) {
         let explicit = span.link.as_ref();
         let url = explicit.map(|link| link.as_ref()).or(image_link).and_then(web_url);
@@ -433,16 +435,16 @@ fn write_inline_spans(
             }
         }
         if end == index + 1 {
-            write_span(html, span, url, pre, paper)?;
+            write_span_run(html, span, url, pre, paper, true, &mut prefix)?;
         } else {
             let url = url?;
-            let mut prefix = String::new();
+            prefix.clear();
             write!(prefix, "<a href=\"{}\"{}>", escape(url),
                 if span.bare { " style=\"text-decoration:none\"" } else { "" }).ok()?;
             push_html(html, &prefix)?;
             for run in &spans[index..end] {
                 // Keep the admitted-link color witness even without a nested anchor.
-                write_span_run(html, run, Some(url), pre, paper, false)?;
+                write_span_run(html, run, Some(url), pre, paper, false, &mut prefix)?;
             }
             push_html(html, "</a>")?;
         }
@@ -1877,6 +1879,26 @@ mod tests {
         assert!(edge.len() <= MAX_HTML);
         assert!(push_html(&mut edge, "tail").is_none());
         assert!(edge.len() <= MAX_HTML);
+    }
+
+    #[test]
+    fn inline_attributes_stop_at_each_run_and_obey_the_byte_limit() {
+        let mut link = Span::linked("é", "https://example.org/?a=1&b=2");
+        link.bare = true;
+        link.weight = Some(650);
+        let spans = [link.clone(), link, Span::plain("<tail>")];
+        let expected = concat!(
+            r#"<a href="https://example.org/?a=1&amp;b=2" style="text-decoration:none">"#,
+            r#"<span style="font-weight:650;">é</span><span style="font-weight:650;">é</span>"#,
+            "</a>&lt;tail&gt;"
+        );
+        let mut html = "x".repeat(MAX_HTML - expected.len());
+        write_inline_spans(&mut html, &spans, None, false, None).unwrap();
+        assert_eq!(html.len(), MAX_HTML);
+        assert!(html.ends_with(expected));
+        html.truncate(MAX_HTML - expected.len() + 1);
+        assert!(write_inline_spans(&mut html, &spans, None, false, None).is_none());
+        assert!(html.len() <= MAX_HTML);
     }
 
     #[test]

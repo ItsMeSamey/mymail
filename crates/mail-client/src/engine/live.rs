@@ -123,7 +123,9 @@ impl Files {
             Some("plain")=>{
                 let text=mail_backend::mail_file::plain_projection(data)
                     .ok_or("Plain text unavailable or too large")?;
-                Ok(json!({"id":key,"body":text}))
+                let mut view = json!({"id":key});
+                view["body"] = Value::String(text);
+                Ok(view)
             }
             Some("forward-attachment")=>{
                 let mut projection=super::submission::forward_original(data)?;
@@ -168,7 +170,9 @@ impl Files {
                 format!("{}\n{}\n\n{}",letter.subject,letter.sender,message)
             }
         }else{String::new()};
-        Ok(json!({"id":key,"look":look,"unchanged":false,"body":body,"rich":rich}))
+        let mut view = json!({"id":key,"look":look,"unchanged":false});
+        set_body(&mut view, body, rich);
+        Ok(view)
     }
 
     pub(crate) fn fetch_raw(&self, id: &Value) -> Result<&[u8], &'static str> {
@@ -183,10 +187,18 @@ impl Files {
     }
 }
 
+// Move large projections into the response. json! would serialize borrowed strings.
+fn set_body(view: &mut Value, body: String, rich: Option<String>) {
+    view["body"] = Value::String(body);
+    view["rich"] = rich.map_or(Value::Null, Value::String);
+}
+
 // The desktop request protocol still returns the same encoded JSON payload.
 // Android can deliver the same admitted bytes without encoding them first.
 pub(crate) fn attachment_json(id: &Value, data: &[u8]) -> Value {
-    json!({"id":id,"data":STANDARD.encode(data)})
+    let mut view = json!({"id":id});
+    view["data"] = Value::String(STANDARD.encode(data));
+    view
 }
 
 pub(crate) fn route(
@@ -380,8 +392,7 @@ pub(crate) fn display(
     }
     view["headers"] = headers;
     view["files"] = json!(files);
-    view["body"] = Value::String(body);
-    view["rich"] = rich.map_or(Value::Null, Value::String);
+    set_body(view, body, rich);
     view["responsive"]=json!(letter.responsive);
     view["reply"] = json!(!reply.is_null());
     view["replyFields"] = reply;
@@ -410,6 +421,21 @@ fn suggested_name(raw: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn response_owns_render_buffers_and_clears_stale_markup() {
+        let mut view = serde_json::json!({"id":42});
+        let rich = "<p>é</p>".repeat(4096);
+        let ptr = rich.as_ptr();
+        super::set_body(&mut view, String::new(), Some(rich));
+        assert_eq!(view["rich"].as_str().unwrap().as_ptr(), ptr);
+        let plain = "plain".repeat(4096);
+        let ptr = plain.as_ptr();
+        super::set_body(&mut view, plain, None);
+        assert_eq!(view["body"].as_str().unwrap().as_ptr(), ptr);
+        assert!(view.get("rich").unwrap().is_null());
+        assert_eq!(view["id"], 42);
+    }
+
     #[test]
     fn only_selected_file_bytes_cross_the_bridge() {
         let mut files = super::Files::default();
