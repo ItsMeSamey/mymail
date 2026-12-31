@@ -352,9 +352,11 @@ fn connect(
 }
 
 fn connect_revision(total:u32,modseq:Option<u64>) -> (Cleanup,Value,Client,Arc<Mutex<Mailbox>>,Downloads) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
     let root = std::env::temp_dir().join(format!(
-        "bettermail-imap-offline-{total}-{}",
-        std::process::id()
+        "bettermail-imap-offline-{}-{}",
+        std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     fs::create_dir(&root).unwrap();
     let _cleanup = Cleanup(root.clone());
