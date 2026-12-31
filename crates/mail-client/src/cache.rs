@@ -283,9 +283,17 @@ fn trim(dir: &Path, current_page: &Path) -> io::Result<()> {
     if bodies.len() <= BODIES && total <= BYTES {
         return Ok(());
     }
+    #[derive(serde::Deserialize)]
+    struct Page { rows: Vec<Row> }
+    #[derive(serde::Deserialize)]
+    struct Row { doc: String }
     let mut pinned = std::collections::HashSet::new();
     for (_, _, path) in pages {
-        if let Some(page) = json_file(&path) {
+        let Some(bytes) = read(&path) else { continue };
+        if let Ok(page) = serde_json::from_slice::<Page>(&bytes) {
+            pinned.extend(page.rows.into_iter().map(|row| row.doc));
+        } else if let Ok(page) = serde_json::from_slice::<Value>(&bytes) {
+            // Mixed legacy rows still pin every valid original.
             if let Some(rows) = page["rows"].as_array() {
                 pinned.extend(rows.iter().filter_map(|row| row["doc"].as_str().map(str::to_owned)));
             }
@@ -1437,6 +1445,7 @@ fn maildir_trim_counts_only_unreferenced_originals() {
 
     large.set_len(1).unwrap();
     drop(large);
+    write(&page, br#"{"rows":[{},{"doc":"0000000000000000"}]}"#).unwrap();
     for n in 3..=258 { write(&body(n), b"x").unwrap(); }
     trim(&dir, &page).unwrap();
     assert!(body(0).exists());
