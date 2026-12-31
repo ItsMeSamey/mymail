@@ -1057,9 +1057,10 @@ class MailScrollAnchorTest {
         captureMailScreen(owner, "attachments")
         assertNull(org.robolectric.shadows.ShadowDialog.getLatestDialog())
         assertTrue(save().performClick())
-        assertEquals("floor-plan.pdf", model.downloads.single().getString("name"))
-        assertEquals(Intent.ACTION_CREATE_DOCUMENT, requireNotNull(shadowOf(owner).nextStartedActivityForResult).intent.action)
-        model.downloads = emptyList()
+        val firstRequest = checkNotNull(model.documentPicker.pending).owner as MailDocumentRequest.Save
+        assertEquals("floor-plan.pdf", firstRequest.parts.single().name)
+        val firstLaunch = requireNotNull(shadowOf(owner).nextStartedActivityForResult)
+        assertEquals(Intent.ACTION_CREATE_DOCUMENT, firstLaunch.intent.action)
         model.busy.value = false
         draw()
         val staleSave = save()
@@ -1071,13 +1072,30 @@ class MailScrollAnchorTest {
         assertFalse(staleSave.isAttachedToWindow)
         assertFalse(staleSave.performClick())
         (staleAll as androidx.appcompat.view.menu.MenuItemImpl).invoke()
-        assertTrue(model.downloads.isEmpty())
+        assertSame(firstRequest, model.documentPicker.pending?.owner)
         assertNull(shadowOf(owner).nextStartedActivityForResult)
+        // A late old result after A→B cannot authorize the new reader or touch a destination.
+        val untouched = java.io.File.createTempFile("mail-picker-untouched", ".txt", owner.cacheDir)
+        untouched.writeText("fixture")
+        try {
+            assertTrue(owner.activityResultRegistry.dispatchResult(firstLaunch.requestCode, android.app.Activity.RESULT_OK,
+                Intent().setData(android.net.Uri.fromFile(untouched))))
+            assertNull(model.documentPicker.pending)
+            assertEquals("fixture", untouched.readText())
+        } finally { untouched.delete() }
         owner.attachments(model.page.value)
         draw()
         assertTrue(owner.toolbar.menu.performIdentifierAction(all().itemId, 0))
-        assertEquals(listOf("floor-plan.pdf", "entrance.png"), model.downloads.map { it.getString("name") })
-        assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, requireNotNull(shadowOf(owner).nextStartedActivityForResult).intent.action)
+        val secondReceipt = checkNotNull(model.documentPicker.pending)
+        assertEquals(listOf("floor-plan.pdf", "entrance.png"), (secondReceipt.owner as MailDocumentRequest.Save).parts.map { it.name })
+        val secondLaunch = requireNotNull(shadowOf(owner).nextStartedActivityForResult)
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, secondLaunch.intent.action)
+        assertNotEquals(firstLaunch.requestCode, secondLaunch.requestCode)
+        owner.activityResultRegistry.dispatchResult(firstLaunch.requestCode, android.app.Activity.RESULT_OK,
+            Intent().setData(android.net.Uri.parse("content://fixture.invalid/stale")))
+        assertSame(secondReceipt, model.documentPicker.pending)
+        assertTrue(owner.activityResultRegistry.dispatchResult(secondLaunch.requestCode, android.app.Activity.RESULT_CANCELED, null))
+        assertNull(model.documentPicker.pending)
         owner.onBackPressedDispatcher.onBackPressed()
         draw()
         assertTrue(reader.isShown && model.reading)

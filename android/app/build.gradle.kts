@@ -29,7 +29,7 @@ android {
         applicationId = "app.smallthingz.bettermail"
         minSdk = 28
         targetSdk = 37
-        versionCode = 15
+        versionCode = 16
         versionName = "0.1.0"
         // This runner belongs only to the separate explicit owned fixture APK.
         testInstrumentationRunner = "app.smallthingz.bettermail.MyMailMode11Instrumentation"

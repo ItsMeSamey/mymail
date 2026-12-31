@@ -1086,7 +1086,15 @@ internal class MailModel @JvmOverloads constructor(
         }
     }
 
-    var downloads = emptyList<JSONObject>()
+    val documentPicker = smallthingz.ui.components.NativeOneShotOwner<MailDocumentRequest>("mymail-document")
+
+    fun captureReaderDocument(source: JSONObject): ReaderDocumentOwner? =
+        if (reading && draft == null && page.value === source)
+            ReaderDocumentOwner(source, routeEpoch, readerEpoch, activeHost to activeUser) else null
+
+    fun ownsReaderDocument(owner: ReaderDocumentOwner): Boolean =
+        reading && draft == null && page.value === owner.page && routeEpoch == owner.routeEpoch &&
+            readerEpoch == owner.readerEpoch && owner.account == (activeHost to activeUser)
 
     suspend fun attachment(part: JSONObject): ByteArray = withContext(MailEngine.worker) {
         val id = part.getLong("id")
