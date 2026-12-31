@@ -1,6 +1,6 @@
 pkgname=smallthingz.bettermail
 pkgver=0.1.0
-pkgrel=42
+pkgrel=43
 conflicts=(itsmesamey.mymail)
 replaces=(itsmesamey.mymail)
 pkgdesc='Qt mail client with a shared Rust engine'
@@ -14,7 +14,7 @@ makedepends=(cargo cmake)
 options=(!debug !lto !strip)
 
 build() {
-  cmake -S "$startdir/qt" -B "$srcdir/gui" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+  cmake -S "$startdir/qt" -B "$srcdir/gui" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_SKIP_RPATH=ON
   cmake --build "$srcdir/gui"
 }
 
@@ -25,6 +25,16 @@ check() {
   nm -D --undefined-only "$elf" | grep -E 'mysync_v1_mail_seed_credentials(@|$)' || return 1
   readelf -dW "$gui" | grep -F 'Library soname: [libmymail-gui.so]' || return 1
   nm -D --defined-only "$gui" | grep -E ' T mymail_gui_main$' || return 1
+  # package() stages the build outputs directly. Never ship build-host
+  # library search paths, including an empty trailing path component.
+  local binary dynamic
+  for binary in "$elf" "$gui"; do
+    dynamic=$(readelf -dW "$binary") || return 1
+    if grep -Eq '\((RPATH|RUNPATH)\)' <<< "$dynamic"; then
+      printf '%s\n' "Unexpected runtime search path in $binary" >&2
+      return 1
+    fi
+  done
   local sections
   sections=$(readelf -SW "$gui") || return 1
   if grep -Eq '[[:space:]]\.(symtab|debug_[^[:space:]]*|zdebug_[^[:space:]]*)[[:space:]]' <<< "$sections"; then
