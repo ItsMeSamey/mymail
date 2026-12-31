@@ -192,13 +192,30 @@ void drive() {
             if (!QTest::qWaitFor(ready, 2700)) qFatal("Timeout: %s", why);
         };
         wait([&]{return unified->isVisible() && unified->count()==36 && nav->count()==2;}, "startup");
-        // The first paint precedes account discovery. Wait until it releases the core.
+        auto fold = window->findChild<QToolButton *>("toggleSidebar");
+        auto preferences = window->findChild<QToolButton *>("sidebarSettings");
+        if (!fold || !preferences || preferences->accessibleName().isEmpty() ||
+            preferences->icon().isNull() || !(preferences->focusPolicy() & Qt::TabFocus))
+            qFatal("Settings needs a keyboard target, name and icon");
+        auto headerTop = [window](QWidget *w) { return w->mapTo(window, QPoint()).y(); };
+        if (headerTop(fold) != headerTop(toolbar) || fold->height() != toolbar->height() || headerTop(rail) != headerTop(unified))
+            qFatal("Sidebar and mailbox headers do not align");
+        const auto prior = fold->isChecked();
+        fold->setFocus();
+        QTest::keyClick(fold, Qt::Key_Space);
+        if (fold->isChecked() == prior || fold->accessibleName() != fold->toolTip())
+            qFatal("Keyboard folder toggle did not update accessible state");
+        QTest::keyClick(fold, Qt::Key_Space);
+        if (fold->isChecked() != prior) qFatal("Could not restore sidebar");
+        qInfo() << "PASS aligned headers, accessible settings and keyboard sidebar";
+        // This isolated profile has no approved MySync owner. Startup must
+        // release foreground commands without importing credentials.
         wait([&]{
-            if (!QFile::exists(marker("discovery"))) return false;
+            if (QFile::exists(marker("discovery"))) qFatal("Unconfigured MySync import");
             for (auto action : window->actions())
                 if (action->text()=="Connect account") return action->isEnabled();
             return false;
-        }, "startup discovery");
+        }, "startup foreground commands");
         if (unified->currentItem() || !unified->selectedItems().isEmpty() || batch->isVisible())
             qFatal("Startup selected a message");
         wait([]{return QFile::exists(marker("backfill-started"));}, "automatic first-page previews");

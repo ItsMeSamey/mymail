@@ -234,6 +234,10 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
     auto moreButton = qobject_cast<QToolButton *>(messageBar->widgetForAction(more));
     moreButton->setPopupMode(QToolButton::InstantPopup);
     moreButton->setStyleSheet("QToolButton::menu-indicator {image:none;}");
+    // The shared icon engines follow palette and scale changes at paint time.
+    refresh->setIcon(smallthingz::bettermail::settingsIcon(smallthingz::bettermail::SettingsGlyph::Refresh));
+    preferences->setIcon(smallthingz::bettermail::settingsIcon(smallthingz::bettermail::SettingsGlyph::General));
+    moreButton->setFocusPolicy(Qt::StrongFocus);
     auto updateToolbarIcons = [=](const QPalette &palette) {
         auto toolbarIcon = [&](auto paint) {
             QPixmap pixmap(bar->iconSize() * 3);
@@ -321,21 +325,6 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
             p.setPen(Qt::NoPen);
             for (int x : {-6, 0, 6}) p.drawEllipse(QPointF(x, 0), 1.6, 1.6);
         }));
-        refresh->setIcon(toolbarIcon([](QPainter &p) {
-            p.drawArc(QRect(-7,-7,14,14), 40 * 16, 280 * 16);
-            p.drawPolyline(QPolygon{{1,-4},{6,-4},{6,-9}});
-        }));
-        preferences->setIcon(toolbarIcon([](QPainter &p) {
-            p.drawEllipse(QPointF(), 2.8, 2.8);
-            QPolygonF gear;
-            for (int i = 0; i < 6; ++i) {
-                const auto turn = QTransform().rotate(i * 60.);
-                gear << turn.map(QPointF(-3.3,-5.7)) << turn.map(QPointF(-2,-6.4))
-                     << turn.map(QPointF(-1.6,-8.5)) << turn.map(QPointF(1.6,-8.5))
-                     << turn.map(QPointF(2,-6.4));
-            }
-            p.drawPolygon(gear);
-        }));
         searchIcon->setIcon(toolbarIcon([](QPainter &p) {
             p.drawEllipse(QPoint(-2,-2), 5, 5);
             p.drawLine(2, 2, 7, 7);
@@ -385,8 +374,8 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
     sidebar->setAutoFillBackground(true);
     sidebar->setBackgroundRole(QPalette::AlternateBase);
     auto sideLayout = new QVBoxLayout(sidebar);
-    sideLayout->setContentsMargins(4, 4, 4, 4);
-    sideLayout->setSpacing(3);
+    sideLayout->setContentsMargins(4, 0, 4, 4);
+    sideLayout->setSpacing(0);
     auto heading = new QLabel(QObject::tr("Folders"));
     auto headingFont = window.font();
     headingFont.setWeight(QFont::DemiBold);
@@ -414,12 +403,15 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
     fold->setCheckable(true);
     fold->setObjectName("toggleSidebar");
     fold->setAutoRaise(true);
-    fold->setFixedSize(4 * unit - 8, smallthingz::bettermail::sidebarHeight(window.fontMetrics()));
+    fold->setFocusPolicy(Qt::StrongFocus);
+    fold->setFixedSize(4 * unit - 8, bar->height());
     auto sideHeader = new QHBoxLayout;
     sideHeader->setSpacing(0);
     sideHeader->addWidget(fold);
     sideHeader->addWidget(heading, 1);
     sideLayout->addLayout(sideHeader);
+    // Match the activity strip underneath the adjacent mailbox header.
+    sideLayout->addSpacing(1);
 
     auto rail = new QListView;
     rail->setObjectName("folderRail");
@@ -446,9 +438,13 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
     draftFallback->setFixedHeight(sidebarRowHeight);
     draftFallback->setIconSize(rail->iconSize());
     draftFallback->hide();
+    sideLayout->addSpacing(3);
     sideLayout->addWidget(draftFallback);
     auto sidebarSettings = new smallthingz::bettermail::SidebarButton;
     sidebarSettings->setDefaultAction(preferences);
+    sidebarSettings->setObjectName("sidebarSettings");
+    sidebarSettings->setAccessibleName(preferences->text());
+    sidebarSettings->setFocusPolicy(Qt::StrongFocus);
     sidebarSettings->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     sidebarSettings->setFixedHeight(sidebarRowHeight);
     sidebarSettings->setIconSize(rail->iconSize());
@@ -466,6 +462,7 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
         accountNav->setToolTip(Qt::convertFromPlainText(text));
     });
     accountNav->hide();
+    sideLayout->addSpacing(3);
     sideLayout->addWidget(accountNav);
     QObject::connect(&app, &QGuiApplication::paletteChanged, rail, [=](const QPalette &palette) {
         for (int i = 0; i < folders->count(); ++i)
@@ -4075,10 +4072,15 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
             if (!sameMessage) plainMode = false;
             const bool rebuildFolders = !unifiedMode && (switched || responseOperation == "cache" ||
                 state.value("folders") != result.value("folders"));
-            if (switched || !MailSelection::sameScope(state, result)) ++mailboxEpoch;
-            const bool preserveSelection = !unifiedMode && !switched && MailSelection::sameScope(state, result);
+            const bool sameMailbox = !switched && MailSelection::sameScope(state, result);
+            if (!sameMailbox) ++mailboxEpoch;
+            const bool preserveSelection = !unifiedMode && sameMailbox;
 
-            const auto preservedKeys = preserveSelection && batchSelecting ? MailSelection::keys(MailSelection::rows(*list, state)) : QJsonArray{};
+            QSet<QString> preservedKeys;
+            if (preserveSelection && batchSelecting) {
+                for (const auto &selected : MailSelection::rows(*list, state))
+                    preservedKeys.insert(selected.value("key").toString());
+            }
             const auto currentKey = preserveSelection && list->currentItem() ?
                 list->currentItem()->data(MailSelection::StableKeyRole).toString() : QString();
             if (pages->currentWidget() == welcome || (switched && pages->currentWidget() == settings && !settings->currentAccountForm())) {
@@ -4172,8 +4174,10 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
                     item->setHidden(!unifiedMode && hidden(item));
                 }
                 if (preserveSelection) {
-                    item->setSelected(!item->isHidden() && preservedKeys.contains(row.value("key")));
-                    if (!item->isHidden() && row.value("key").toString() == currentKey)
+                    const auto key = row.value("key").toString();
+                    const bool visible = !item->isHidden();
+                    item->setSelected(visible && preservedKeys.contains(key));
+                    if (visible && key == currentKey)
                         list->setCurrentItem(item, QItemSelectionModel::NoUpdate);
                 } else if (row.value("id") == state.value("selected") && !item->isHidden()) list->setCurrentItem(item, QItemSelectionModel::NoUpdate);
             });
