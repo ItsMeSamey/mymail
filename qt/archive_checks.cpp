@@ -55,10 +55,12 @@ int fixture() {
         const auto command = request["action"] == "resume" ? request["changes"].toObject() : request;
         const auto action = command.value("action").toString();
         QJsonObject reply;
-        if (action == "centeral-credential-import") {
+        // An isolated profile starts with its cache and no approved MySync owner.
+        if (action == "centeral-credential-import") return 91;
+        if (action == "cache" && request["startup"].toBool()) {
             signalFile("ready");
-            reply = {{"accounts",QJsonArray{}}};
-        } else if (action == "backfill") {
+        }
+        if (action == "backfill") {
             reply = {{"history",true}};
         } else if (action == "unified" || (action == "cache" && request["startup"].toBool())) {
             QJsonArray accounts;

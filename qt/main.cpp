@@ -1055,6 +1055,7 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
     auto notice = new QLabel;
     notice->setTextFormat(Qt::PlainText);
     auto undo = new QPushButton(QObject::tr("Undo"));
+    undo->setToolTip(QObject::tr("Undo move (%1)").arg(QKeySequence(QKeySequence::Undo).toString(QKeySequence::NativeText)));
     auto dismiss = new QToolButton;
     dismiss->setIcon(app.style()->standardIcon(QStyle::SP_TitleBarCloseButton));
     dismiss->setAccessibleName(QObject::tr("Dismiss"));
@@ -2959,6 +2960,16 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
         QObject::connect(archiveKey, &QShortcut::activated, archive, [&, target] {
             if (target == reader || target == (unifiedMode ? inboxRows : list)) archiveMessages(target == reader);
         });
+        // Share the timed button's admission checks. Widget scope leaves
+        // search, composer and settings text undo entirely with their editors.
+        auto undoMove = new QShortcut(QKeySequence::Undo, target);
+        undoMove->setContext(Qt::WidgetShortcut);
+        undoMove->setAutoRepeat(false);
+        undoMove->setEnabled(undoSlot->isVisible());
+        QObject::connect(undoSlot, &QAction::visibleChanged, undoMove, [undoSlot, undoMove] {
+            undoMove->setEnabled(undoSlot->isVisible());
+        });
+        QObject::connect(undoMove, &QShortcut::activated, undo, &QPushButton::click);
         auto remove = new QShortcut(QKeySequence::Delete, target);
         remove->setContext(Qt::WidgetShortcut);
         QObject::connect(remove, &QShortcut::activated, trash, [&, target] {

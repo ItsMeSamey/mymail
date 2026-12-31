@@ -37,10 +37,12 @@ int fixture() {
         const auto request = QJsonDocument::fromJson(QByteArray::fromStdString(line)).object();
         const auto action = request.value("action").toString();
         QJsonObject reply;
-        if (action == "centeral-credential-import") {
+        // An isolated profile starts with its cache and no approved MySync owner.
+        if (action == "centeral-credential-import") return 91;
+        if (action == "cache" && request["startup"].toBool()) {
             mark("ready");
-            reply = {{"accounts",QJsonArray{}}};
-        } else if (action == "unified" || (action == "cache" && request["startup"].toBool())) {
+        }
+        if (action == "unified" || (action == "cache" && request["startup"].toBool())) {
             const bool saved = request["unifiedFolder"] == "drafts";
             QJsonArray accounts;
             for (int i : {0,1}) accounts.append(QJsonObject{{"index",i},{"owner",owner(i)},{"folders",folders},

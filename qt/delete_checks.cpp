@@ -43,11 +43,13 @@ int fixture() {
         auto action = request.value("action").toString();
         auto command = request.value("changes").toObject();
         QJsonObject reply;
-        if (action == "centeral-credential-import") {
+        // An isolated profile starts with its cache and no approved MySync owner.
+        if (action == "centeral-credential-import") return 91;
+        if (action == "cache" && request["startup"].toBool()) {
             foreground = true;
             signalFile("ready");
-            reply = {{"accounts",QJsonArray{}}};
-        } else if (action == "backfill") {
+        }
+        if (action == "backfill") {
             reply = {{"history",true}};
         } else if (action == "unified" || (action == "cache" && request["startup"].toBool())) {
             folder = request["unifiedFolder"] == "sent" ? 1 : 0;
@@ -195,6 +197,12 @@ void driveWindow() {
             QKeyEvent event(QEvent::KeyPress, code, Qt::NoModifier);
             QApplication::sendEvent(view,&event);
         };
+        auto undoMove = [](QListWidget *view) {
+            view->setFocus();
+            const auto shortcut = QKeySequence(QKeySequence::Undo)[0];
+            QKeyEvent event(QEvent::KeyPress, shortcut.key(), shortcut.keyboardModifiers());
+            QApplication::sendEvent(view, &event);
+        };
         auto del = [&](QListWidget *view, int row) {
             view->setFocus();
             view->setCurrentRow(row, QItemSelectionModel::NoUpdate);
@@ -219,9 +227,9 @@ void driveWindow() {
         case 1:
             if (!button("Undo") || !body(1, 6) || merged->currentRow() != 1) return;
             qInfo("PASS keyboard Delete opens the next Unified message before Undo expires");
-            button("Undo")->click();
+            undoMove(merged);
             if (merged->item(0)->isHidden() || exists("held")) return QCoreApplication::exit(4);
-            qInfo("PASS Delete targets the cursor before read and Undo restores the row");
+            qInfo("PASS Delete targets the cursor before read and keyboard Undo restores the row");
             open(merged,0);
             break;
         case 2:
@@ -237,7 +245,7 @@ void driveWindow() {
             break;
         case 3:
             if (!button("Undo")) return;
-            button("Undo")->click();
+            undoMove(merged);
             if (merged->item(0)->isHidden() || merged->item(1)->isHidden()) return QCoreApplication::exit(28);
             qInfo("PASS Space checks, independent cursor, Delete and Undo during a blocked read");
             del(merged,0);
