@@ -1,6 +1,10 @@
 package app.smallthingz.bettermail
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
@@ -37,13 +41,32 @@ internal class CachedMailNavigation(
             return index.takeIf { rows.optJSONObject(index)?.opt("id") == index }
         }
 
-        fun local(request: JSONObject): JSONObject {
+        suspend fun local(request: JSONObject): JSONObject {
             if (!MailEngine.available) return JSONObject()
-            check(request.optString("action") in listOf("cache", "unified", "read", "cache-peek"))
+            val action = request.optString("action")
+            check(action in listOf("cache", "unified", "read", "cache-peek"))
             val payloads = arrayOfNulls<ByteArray>(3)
-            val result = MailEngine.page(request.toString(), payloads)
-            if (request.optString("action") == "read") MailEngine.request("""{"action":"logout"}""")
-            return JSONObject(result).apply {
+            val result = try {
+                MailEngine.page(request.toString(), payloads)
+            } finally {
+                // Close the thread-local reader even when JNI fails or Back
+                // cancels this job while the synchronous call is in progress.
+                if (action == "read") MailEngine.request("""{"action":"logout"}""")
+            }
+            if (action != "read") return unpack(result, payloads)
+            return afterRead(payloads) { unpack(result, payloads) }
+        }
+
+        // Only detached bytes can leave this thread. In particular, never
+        // suspend between opening a cache and its corresponding native read.
+        internal suspend inline fun <T> afterRead(payloads: Array<ByteArray?>, crossinline decode: () -> T): T {
+            currentCoroutineContext().ensureActive()
+            return if (payloads[0] == null && payloads[1] == null) decode()
+                else withContext(Dispatchers.Default) { decode() }
+        }
+
+        private fun unpack(result: String, payloads: Array<ByteArray?>) =
+            JSONObject(result).apply {
                 payloads[0]?.let { put("body", it.decodeToString()) }
                 payloads[1]?.let { put("rich", it.decodeToString()) }
                 // Files and source handles belong exclusively to this thread's client.
@@ -51,7 +74,6 @@ internal class CachedMailNavigation(
                 remove("files")
                 remove("responsive")
             }
-        }
     }
 
     private fun matches(view: JSONObject) = view.opt("cached") == true && view.opt("live") == false &&
@@ -67,12 +89,18 @@ internal class CachedMailNavigation(
         val id = JSONObject().put("host", owner.first).put("user", owner.second)
         val snapshot = call(JSONObject().put("action", "cache").put("path", directory).put("id", id)
             .put("dataAnchor", directory).put("dataPath", directory).put("changes", JSONObject().put("folderKey", folder).put("number", number)))
+        // A blocking cache lookup may have outlived its tap. Do not spend
+        // the single JNI worker parsing a MIME body for a superseded reader.
+        currentCoroutineContext().ensureActive()
         if (!matches(snapshot) || route != null && read && UnifiedMailboxRoute.remap(route, snapshot) == null) return null
         if (!read || key == null) return snapshot
         val index = position(snapshot, key) ?: return null
         return call(JSONObject().put("action", "read").put("id", index).put("key", key)
             .put("folder", snapshot.getInt("folder"))).takeIf {
-            matches(it) && it.opt("selected") == index && position(it, key) == index
+            // An envelope without a payload must leave the live fallback queued.
+            // An explicitly empty text part is valid, e.g. attachment-only mail.
+            it.isNull("error") && (it.opt("body") is String || it.opt("rich") is String) &&
+                matches(it) && it.opt("selected") == index && position(it, key) == index
         }
     }
 }

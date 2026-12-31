@@ -119,6 +119,218 @@ class MailScrollAnchorTest {
         assertEquals(1, parsed.size)
     }
 
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun pendingMessageShowsEnvelopeAndOnlyNewestBody() = mounted(focused = true) { owner ->
+        val model = owner.model
+        val held = java.util.concurrent.CountDownLatch(1)
+        val started = List(2) { java.util.concurrent.CountDownLatch(1) }
+        val returned = java.util.concurrent.CountDownLatch(2)
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        fun fixture() = visualInbox().put("cached", true).put("live", false)
+        val cache: (JSONObject) -> JSONObject = { request ->
+            if (request.getString("action") == "read") {
+                val n = requests.getAndIncrement()
+                if (n < 2) {
+                    started[n].countDown()
+                    check(held.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                    returned.countDown()
+                }
+                fixture().put("selected", request.getInt("id")).put("body", "Body $n")
+            } else fixture()
+        }
+        // Force out-of-order completions in the fake cache only. Production JNI stays serialized.
+        ReflectionHelpers.setField(model, "previewDispatcher", kotlinx.coroutines.Dispatchers.IO)
+        ReflectionHelpers.setField(model, "cachePage", cache)
+        model.javaClass.getDeclaredMethod("update", List::class.java).apply { isAccessible = true }
+            .invoke(model, listOf(fixture().getJSONObject("draftOwner")))
+        model.busy.value = true
+        val mailbox = fixture()
+        model.page.value = mailbox
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+        layout(owner)
+        val list = mailList(owner)
+        val first = mailbox.getJSONArray("rows").getJSONObject(0)
+        val second = mailbox.getJSONArray("rows").getJSONObject(1)
+        fun loading() = views(owner.window.decorView).any { it.isShown && it.contentDescription == "Loading message" }
+        val bitmap = android.graphics.Bitmap.createBitmap(360, 640, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        fun draw(start: Long, phase: String) {
+            layout(owner)
+            owner.window.decorView.draw(canvas)
+            println("synthetic $phase draw us=" + (System.nanoTime() - start) / 1000)
+        }
+        try {
+            val start = System.nanoTime()
+            assertTrue(list.getChildAt(0).performClick())
+            val intent = requireNotNull(model.openingRow.value)
+            draw(start, "envelope")
+            assertEquals(first.getString("subject"), intent.subject)
+            assertEquals(first.getString("sender"), intent.sender)
+            assertEquals(first.getString("preview"), intent.preview)
+            model.openRow(mailbox, first)
+            assertSame(intent, model.openingRow.value)
+            assertTrue(loading())
+            assertTrue(list.isEnabled)
+            assertTrue(started[0].await(1, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(1, requests.get())
+            captureMailScreen(owner, "pending-message")
+            assertTrue(list.getChildAt(1).performClick())
+            layout(owner)
+            assertEquals(second.getString("key"), model.openingRow.value?.key)
+            assertTrue(started[1].await(1, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue(loading())
+            val last = System.nanoTime()
+            assertTrue(list.getChildAt(0).performClick())
+            assertTrue(requireNotNull(model.openingRow.value).generation > intent.generation)
+            assertFalse(model.cancelOpening(intent.generation))
+            val deadline = last + 3_000_000_000L
+            while (!model.reading && System.nanoTime() < deadline) { Thread.sleep(5); settle() }
+            draw(last, "latest body")
+            assertEquals("Body 2", model.page.value.optString("body"))
+            assertFalse(loading())
+            captureMailScreen(owner, "latest-body")
+            owner.onBackPressedDispatcher.onBackPressed()
+            layout(owner)
+            assertFalse(model.reading)
+        } finally { held.countDown(); bitmap.recycle() }
+        assertTrue(returned.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        layout(owner)
+        assertFalse(model.reading)
+        assertNull(model.openingRow.value)
+        assertEquals("Body 2", model.page.value.optString("body"))
+    }
+
+    @Test fun pendingMessageBackCancelsCacheMissAndPermitsRetry() = mounted(focused = true) { owner ->
+        val model = owner.model
+        val mailbox = visualInbox().put("cached", true).put("live", false)
+        val misses = java.util.concurrent.atomic.AtomicInteger()
+        val cache: (JSONObject) -> JSONObject = { request ->
+            if (request.getString("action") == "read") {
+                misses.incrementAndGet()
+                JSONObject().put("error", "Not cached. Refresh to reconnect.")
+            } else mailbox
+        }
+        ReflectionHelpers.setField(model, "cachePage", cache)
+        model.javaClass.getDeclaredMethod("update", List::class.java).apply { isAccessible = true }
+            .invoke(model, listOf(mailbox.getJSONObject("draftOwner")))
+        model.busy.value = true
+        model.page.value = mailbox
+        layout(owner)
+        var previous = 0L
+        repeat(2) { attempt ->
+            assertTrue(mailList(owner).getChildAt(0).performClick())
+            val limit = System.nanoTime() + 2_000_000_000L
+            while (misses.get() <= attempt && System.nanoTime() < limit) { Thread.sleep(5); settle() }
+            layout(owner)
+            assertEquals(attempt + 1, misses.get())
+            val current = requireNotNull(model.openingRow.value).generation
+            assertTrue(current > previous)
+            previous = current
+            owner.onBackPressedDispatcher.onBackPressed()
+            layout(owner)
+            assertNull(model.openingRow.value)
+            assertFalse(model.navigationWaiting)
+            assertFalse(model.reading)
+            assertTrue(mailList(owner).isEnabled)
+        }
+    }
+
+    @Test fun supersededSnapshotSkipsBodyAndKeepsChecksWhileOffline() = mounted(focused = true) { owner ->
+        val model = owner.model
+        fun fixture() = visualInbox().put("cached", true).put("live", false)
+        val mailbox = fixture()
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val resume = java.util.concurrent.CountDownLatch(1)
+        val reads = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val cache: (JSONObject) -> JSONObject = { request ->
+            when (request.getString("action")) {
+                "cache" -> {
+                    entered.countDown()
+                    check(resume.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                    fixture()
+                }
+                "read" -> {
+                    reads.add(request.getString("key"))
+                    fixture().put("selected", request.getInt("id")).put("body", "Offline copy")
+                }
+                else -> error("Unexpected request")
+            }
+        }
+        ReflectionHelpers.setField(model, "cachePage", cache)
+        model.javaClass.getDeclaredMethod("update", List::class.java).apply { isAccessible = true }
+            .invoke(model, listOf(mailbox.getJSONObject("draftOwner")))
+        model.busy.value = true
+        model.page.value = mailbox
+        layout(owner)
+        val list = mailList(owner)
+        try {
+            assertTrue(list.getChildAt(0).performClick())
+            assertTrue(entered.await(1, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue(list.getChildAt(2).performLongClick())
+            layout(owner)
+            assertTrue(list.getChildAt(1).performClick())
+            layout(owner)
+            assertEquals("3", model.openingRow.value?.key)
+            assertEquals(setOf(2), ReflectionHelpers.getField<Set<Int>>(list.adapter, "selection"))
+            assertTrue(reads.isEmpty())
+        } finally { resume.countDown() }
+        val limit = System.nanoTime() + 2_000_000_000L
+        while (!model.reading && System.nanoTime() < limit) { Thread.sleep(5); settle() }
+        layout(owner)
+        assertEquals(listOf("3"), reads.toList())
+        assertTrue(model.reading)
+        assertEquals("Offline copy", model.page.value.getString("body"))
+        assertEquals(setOf(2), ReflectionHelpers.getField<Set<Int>>(list.adapter, "selection"))
+    }
+
+    @Test fun trashOnlyCancelsThePendingMessageItRemoves() = mounted(focused = true) { owner ->
+        val model = owner.model
+        val mailbox = visualInbox().put("cached", true).put("live", false)
+        val rows = mailbox.getJSONArray("rows")
+        val cache: (JSONObject) -> JSONObject = { JSONObject().put("error", "Not cached. Refresh to reconnect.") }
+        ReflectionHelpers.setField(model, "cachePage", cache)
+        model.javaClass.getDeclaredMethod("update", List::class.java).apply { isAccessible = true }
+            .invoke(model, listOf(mailbox.getJSONObject("draftOwner")))
+        model.busy.value = true
+        model.page.value = mailbox
+        layout(owner)
+        model.openRow(mailbox, rows.getJSONObject(0))
+        val first = requireNotNull(model.openingRow.value)
+        fun trash(id: Int) = requireNotNull(model.transfer(mailbox, listOf(rows.getJSONObject(id)), "trash", null))
+        val undoOther = trash(1)
+        assertSame(first, model.openingRow.value)
+        val undoFirst = trash(0)
+        assertNull(model.openingRow.value)
+        assertFalse(model.navigationWaiting)
+        assertEquals(setOf(-1 to "7", -1 to "3"), model.hidden.value)
+        undoFirst()
+        undoOther()
+        layout(owner)
+        assertTrue(model.hidden.value.isEmpty())
+        assertFalse(model.reading)
+        assertNull(model.openingRow.value)
+    }
+
+    @Test fun trashInAnotherUnifiedAccountWithSameKeyPreservesPendingRead() = mounted(focused = true) { owner ->
+        val model = owner.model
+        val mailbox = unified(listOf("one", "two"), listOf("same" to 0, "same" to 1))
+        val rows = mailbox.getJSONArray("rows")
+        val cache: (JSONObject) -> JSONObject = { JSONObject().put("error", "Not cached. Refresh to reconnect.") }
+        ReflectionHelpers.setField(model, "cachePage", cache)
+        model.javaClass.getDeclaredMethod("update", List::class.java).apply { isAccessible = true }
+            .invoke(model, mailbox.getJSONArray("accountCounts").objects().map { it.getJSONObject("owner") })
+        model.busy.value = true
+        model.page.value = mailbox
+        layout(owner)
+        model.openRow(mailbox, rows.getJSONObject(0))
+        val pending = requireNotNull(model.openingRow.value)
+        val undo = requireNotNull(model.transfer(mailbox, listOf(rows.getJSONObject(1)), "trash", null))
+        assertSame(pending, model.openingRow.value)
+        assertEquals(setOf(1 to "same"), model.hidden.value)
+        undo()
+        assertTrue(model.cancelOpening(pending.generation))
+    }
+
     @Test fun rapidArrowsAdvanceWhileFirstReadIsBlocked() = mounted(focused = true) { owner ->
         val keys = listOf("first", "second", "third", "fourth")
         fun page() = page("one", "INBOX", keys).put("cached", true).put("live", false)
@@ -472,6 +684,86 @@ class MailScrollAnchorTest {
                 .put("date", System.currentTimeMillis() - i * 3600000L).put("read", i != 0 && i != 5).put("star", i == 3)
         }
         return fixture
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w320dp-h480dp-mdpi")
+    fun compactStorageKeepsCategoriesReachable() = mounted(focused = true) { owner ->
+        val entries = ManagedMailStorage.Category.entries.filter { it != ManagedMailStorage.Category.OTHER }
+            .mapIndexed { i, kind -> ManagedMailStorage.Item(kind.name, kind, "Fixture", (i + 1L) * 102400, 1000L, false) }
+        val snapshot = ManagedMailStorage.Snapshot::class.java.declaredConstructors.single { it.parameterCount == 4 }
+            .newInstance(entries, false, Any(), emptyMap<String, Any>()) as ManagedMailStorage.Snapshot
+        owner.storageSettings { snapshot }
+        repeat(3) { layout(owner, 320, 480) }
+        val visible = views(owner.window.decorView).filter { it.isShown }.toList()
+        val chart = visible.filterIsInstance<smallthingz.ui.email.EmailStorageChart>().single()
+        assertTrue(chart.height <= 160)
+        val rows = visible.filterIsInstance<NativeSettingsRow>().filter { row -> entries.any { it.category.label == row.titleView.text.toString() } }
+        assertEquals(entries.size, rows.size)
+        assertTrue(rows.all { it.height >= 48 })
+        captureMailScreen(owner, "storage-compact")
+        assertTrue(rows.last().performClick())
+        repeat(2) { layout(owner, 320, 480) }
+        assertEquals(1, mailList(owner).count)
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun emptyMailboxAndSearchOfferRelevantActions() = mounted(focused = true) { owner ->
+        fun draw() = repeat(2) { layout(owner, 320, 480) }
+        fun action(label: String) = views(owner.window.decorView).single {
+            it.isShown && it.isClickable && it.contentDescription == label
+        }
+        owner.model.page.value = page("synthetic", "INBOX", emptyList())
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+        draw()
+        assertTrue(action("Refresh").height >= 48)
+        captureMailScreen(owner, "empty-mailbox")
+        owner.model.page.value = visualInbox()
+        draw()
+        val item = owner.toolbar.menu.findItem(99)
+        assertTrue(item.expandActionView())
+        val search = item.actionView as NativeSearchView
+        search.setQuery("unmatched-fixture", false)
+        draw()
+        assertEquals(0, mailList(owner).count)
+        val clear = action("Clear search")
+        assertTrue(clear.height >= 48)
+        captureMailScreen(owner, "empty-search")
+        assertTrue(clear.performClick())
+        draw()
+        assertEquals("", owner.model.filter)
+        assertEquals(7, mailList(owner).count)
+        assertFalse(clear.isShown)
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun composeClearsMessagesOnCompactScreens() = mounted(focused = true) { owner ->
+        owner.model.page.value = visualInbox()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+        for ((width, height) in listOf(320 to 480, 360 to 640, 480 to 320)) {
+            fun draw() = repeat(2) { layout(owner, width, height) }
+            draw()
+            val list = mailList(owner)
+            repeat(12) { list.scrollListBy(-80) }
+            draw()
+            val compose = views(owner.window.decorView).single { it.isShown && it.contentDescription == "Compose" }
+            fun top(v: View) = IntArray(2).also { v.getLocationOnScreen(it) }[1]
+            captureMailScreen(owner, "inbox-$width-$height")
+            assertTrue("Compose overlaps messages at $width x $height", top(list) + list.height <= top(compose))
+            assertTrue(compose.isEnabled && compose.isClickable && compose.height >= 48)
+            val first = list.getChildAt(0)
+            val subject = first.findViewById<View>(MailUi.id.message_list_second_line)
+            val preview = first.findViewById<View>(MailUi.id.message_list_preview)
+            val star = first.findViewById<View>(MailUi.id.message_list_star)
+            val gap = top(preview) - top(subject) - subject.height
+            assertTrue("Subject gap at $width x $height was $gap", gap in 0..2)
+            assertTrue(star.width >= 48 && star.height >= 48 && star.isClickable)
+            repeat(12) { list.scrollListBy(80) }
+            draw()
+            captureMailScreen(owner, "last-$width-$height")
+            assertEquals(list.count - 1, list.lastVisiblePosition)
+            assertTrue(top(list) + list.getChildAt(list.childCount - 1).bottom <= top(compose))
+        }
     }
 
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -998,12 +1290,12 @@ class MailScrollAnchorTest {
         }
         finally{controller.pause().stop().destroy();set.invoke(null,old)}
     }
-    private fun layout(owner: MainActivity, width: Int = 360) {
+    private fun layout(owner: MainActivity, width: Int = 360, height: Int = 640) {
         val root = owner.window.decorView
         settle()
         root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY))
-        root.layout(0, 0, width, 640)
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+        root.layout(0, 0, width, height)
         settle()
     }
     private fun settle()=shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(35))

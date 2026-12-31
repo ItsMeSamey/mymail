@@ -128,10 +128,22 @@ internal object UnifiedMailboxRoute {
     fun find(view: JSONObject, target: Row): Int? {
         val source = source(view,target.owner) ?: return null
         if (source.folderKey != target.folderKey) return null
-        val candidates = entries(view.optJSONArray("rows")) ?: return null
-        val found = candidates.singleOrNull { int(it.opt("accountIndex")) == source.index &&
-            int(it.opt("folder")) == int(source.value.opt("folder")) && key(it.opt("key")) == target.key } ?: return null
-        return authoritativeRow(view,found)?.takeIf { same(it,target) }?.rowId
+        val folder = int(source.value.opt("folder")) ?: return null
+        val rows = view.optJSONArray("rows") ?: return null
+        // A refresh can renumber both accounts and messages. Validate the
+        // new slot once, but keep scanning for duplicates or malformed rows.
+        var match: Int? = null
+        for (i in 0 until rows.length()) {
+            val candidate = rows.optJSONObject(i) ?: return null
+            if (candidate.opt("key") != target.key ||
+                int(candidate.opt("accountIndex")) != source.index ||
+                int(candidate.opt("folder")) != folder) continue
+            if (match != null) return null
+            val bound = boundRow(view, candidate, source) ?: return null
+            if (bound.rowId != i || !same(bound, target)) return null
+            match = i
+        }
+        return match
     }
 
     fun capture(view: JSONObject, targets: List<JSONObject>, destinationIndex: Any? = null): Captured? {

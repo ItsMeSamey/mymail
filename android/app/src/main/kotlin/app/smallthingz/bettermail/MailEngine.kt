@@ -60,10 +60,18 @@ internal fun orderedAccounts(records: List<JSONObject>, before: Any?, login: JSO
     }
 }
 
+/** Display only. Native actions still require an adopted reader page. */
+internal data class PendingMailRead(
+    val generation: Long, val key: String, val subject: String, val sender: String,
+    val preview: String, val accountIndex: Int, val rowId: Int,
+)
+
 internal class MailModel @JvmOverloads constructor(
     app: Application,
-    private val cachePage: (JSONObject) -> JSONObject = { CachedMailNavigation.local(it) },
+    private val cachePage: ((JSONObject) -> JSONObject)? = null,
 ) : AndroidViewModel(app) {
+    private suspend fun queryCache(input: JSONObject) = cachePage?.invoke(input) ?: CachedMailNavigation.local(input)
+
     private class CredentialSyncStepFailure(val step: String, val failure: Throwable) : RuntimeException(failure)
     private inline fun <T> credentialSyncStep(step: String, work: () -> T): T = try { work() }
         catch (cancelled: CancellationException) { throw cancelled }
@@ -331,6 +339,7 @@ internal class MailModel @JvmOverloads constructor(
     private var backgroundPage: JSONObject? = null
     private var preview: CachedMailNavigation? = null
     private var loadingPreview: Job? = null
+    private val previewDispatcher: kotlinx.coroutines.CoroutineDispatcher? = null
     private var passiveOperations = 0
     private val passiveWorkerBusy get() = passiveOperations > 0
     private val navigationPending get() = passiveWorkerBusy || mailBusy() || transfers.isNotEmpty() || preview != null || loadingPreview != null
@@ -362,7 +371,7 @@ internal class MailModel @JvmOverloads constructor(
         if (current != null) return current.objects()
         val ids = JSONArray().put(identity(record))
         val result = withContext(CachedMailNavigation.dispatcher) {
-            cachePage(UnifiedFolders.request(directory, ids, UnifiedFolders.INBOX))
+            queryCache(UnifiedFolders.request(directory, ids, UnifiedFolders.INBOX))
         }
         if (owner(records.getOrNull(index)) != target) return emptyList()
         return folders(result)?.objects().orEmpty()
@@ -384,16 +393,17 @@ internal class MailModel @JvmOverloads constructor(
         val alreadyReading = reading
         loadingPreview = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
-                val result = withContext(CachedMailNavigation.dispatcher) {
-                    target.open(directory, ids, true) { cachePage(it) }
+                val result = withContext(previewDispatcher ?: CachedMailNavigation.dispatcher) {
+                    target.open(directory, ids, true) { queryCache(it) }
                 } ?: return@launch
-                if (epoch != routeEpoch || alreadyReading && !reading || draft != null ||
+                if (loadingPreview !== coroutineContext[Job] || epoch != routeEpoch || alreadyReading && !reading || draft != null ||
                     target.key != null && (-1 to target.key) in hiddenFor(result) ||
                     owner != null && UnifiedMailboxRoute.currentRecord(records, owner) == null ||
                     owner == null && records !== snapshot) return@launch
                 deferredNavigation.take()
                 if (preview == null) backgroundPage = page.value
                 preview = target
+                pendingRead.value = null
                 reading = target.key != null
                 fromUnified = target.route != null && reading
                 readerOrigin = origin.takeIf { fromUnified }
@@ -530,10 +540,16 @@ internal class MailModel @JvmOverloads constructor(
             drainNavigation()
             return {}
         }
-        // An older read may still be returning while this row is removed.
-        if (!reading && operationKind.value == OperationKind.NAVIGATION) ++readerEpoch
+        // Use the same account-scoped mask as the visible list. A removal
+        // in another account may share the pending message's provider key.
+        val opening = pendingRead.value
+        val removed = opening?.takeIf { intent ->
+            view === listPage() && groups[intent.accountIndex]?.any { it.opt("key") == intent.key } == true
+        }
+        if (!reading && opening == null && operationKind.value == OperationKind.NAVIGATION) ++readerEpoch
         if (!keepReader || action != "trash") reading = false
         refreshHidden()
+        if (removed != null) cancelOpening(removed.generation)
         val timer = viewModelScope.launch {
             delay(4500)
             items.forEach { it.ready = true }
@@ -624,6 +640,7 @@ internal class MailModel @JvmOverloads constructor(
         preview?.let { return attachPreview(it, foreground = true) }
         val next = deferredNavigation.take()
         if (next != null && !next.execute()) error("${next.label} not opened: mailbox or settings changed. Try again.")
+        if (!navigationWaiting && !busy.value) pendingRead.value = null
         resumeMailbox()
     }
 
@@ -760,6 +777,7 @@ internal class MailModel @JvmOverloads constructor(
         operationKind.value = OperationKind.IDLE
         busy.value = false
         if (drain) drainNavigation()
+        if (!drain || !navigationWaiting && !busy.value) pendingRead.value = null
     }
     private fun deferNavigation(label: String, execute: () -> Boolean) {
         // A new explicit navigation makes any not-yet-dispatched mailbox
@@ -770,6 +788,7 @@ internal class MailModel @JvmOverloads constructor(
         val obsolete = loadingPreview
         loadingPreview = null
         obsolete?.cancel()
+        pendingRead.value = null
         deferredNavigation.offer(DeferredNavigation(label, execute))
         if (cancelledMutations) error("Earlier mail actions cancelled.")
     }
@@ -878,7 +897,7 @@ internal class MailModel @JvmOverloads constructor(
         val drafts = withContext(CachedMailNavigation.dispatcher) {
             owners.flatMap { account ->
                 val id = JSONObject().put("host", account.first).put("user", account.second)
-                val bound = cachePage(JSONObject().put("action", "cache").put("id", id)
+                val bound = queryCache(JSONObject().put("action", "cache").put("id", id)
                     .put("path", directory).put("dataAnchor", directory).put("dataPath", directory))
                 check(UnifiedMailboxRoute.owner(bound.optJSONObject("draftOwner")) == account)
                 val request = JSONObject().put("action", "draft-list").put("owner", id)
@@ -1079,7 +1098,12 @@ internal class MailModel @JvmOverloads constructor(
     }
     var accountEntry: AccountEntry? = null
     var route = ""
-        set(value) { if (field != value) { field = value; ++routeEpoch } }
+        set(value) {
+            if (field == value) return
+            field = value
+            ++routeEpoch
+            pendingRead.value?.let { cancelOpening(it.generation) }
+        }
     var started = false
 
     private val preference = app.getSharedPreferences("navigation", 0)
@@ -1132,7 +1156,7 @@ internal class MailModel @JvmOverloads constructor(
             .put("owner", JSONObject().put("host", owner.first).put("user", owner.second))
             .put("folderKey", folder).put("key", key).put("number", number)
         val result = try {
-            withContext(CachedMailNavigation.dispatcher) { cachePage(input) }
+            withContext(CachedMailNavigation.dispatcher) { queryCache(input) }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { return null }
         if (!current() || UnifiedMailboxRoute.owner(result.optJSONObject("owner"), canonical = true) != owner ||
@@ -1141,8 +1165,34 @@ internal class MailModel @JvmOverloads constructor(
         return JSONObject().put("body", body)
     }
 
+    // Presentation only. A pending envelope never grants body, attachment or mutation access.
+    private var readGeneration = 0L
+    private val pendingRead = MutableStateFlow<PendingMailRead?>(null)
+    internal val openingRow: kotlinx.coroutines.flow.StateFlow<PendingMailRead?> = pendingRead
+
+    private fun startRead(row: JSONObject): PendingMailRead {
+        val intent = PendingMailRead(++readGeneration, row.getString("key"), row.label("subject"),
+            row.label("sender"), row.label("preview").take(256), row.optInt("accountIndex", -1), row.optInt("id", -1))
+        pendingRead.value = intent
+        return intent
+    }
+
+    internal fun cancelOpening(generation: Long): Boolean {
+        if (openingRow.value?.generation != generation) return false
+        pendingRead.value = null
+        deferredNavigation.take()
+        val obsolete = loadingPreview
+        loadingPreview = null
+        obsolete?.cancel()
+        drainNavigation()
+        return true
+    }
+
     fun openRow(view: JSONObject, row: JSONObject) {
         if (view !== listPage() || view.optJSONArray("rows")?.optJSONObject(row.optInt("id", -1)) !== row) return
+        val pending = openingRow.value
+        if (pending != null && pending.rowId == row.optInt("id") && pending.key == row.optString("key") &&
+            pending.accountIndex == row.optInt("accountIndex", -1)) return
         send("read", row.getInt("id"), origin = view.takeIf { it !== page.value })
     }
 
@@ -1174,6 +1224,7 @@ internal class MailModel @JvmOverloads constructor(
 
     // A queued arrow or a late cache lookup must not reopen the reader after Back.
     fun leaveReader() {
+        pendingRead.value?.let { cancelOpening(it.generation) }
         if (!reading && !fromUnified) return
         val pending = loadingPreview
         loadingPreview = null
@@ -1315,7 +1366,7 @@ internal class MailModel @JvmOverloads constructor(
         val ids = accountIds(local)
         val inbox = try {
             withContext(CachedMailNavigation.dispatcher) {
-                CachedMailNavigation(null).open(directory, ids, false) { cachePage(it) }
+                CachedMailNavigation(null).open(directory, ids, false) { queryCache(it) }
             }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { null } ?: return false
@@ -1656,6 +1707,7 @@ internal class MailModel @JvmOverloads constructor(
                     else { send("read", id, origin = origin); true }
                 }
             } else if (!queueNavigation(action, id, path, changes)) return conflict()
+            if (action == "read") startRead(view.getJSONArray("rows").getJSONObject(id as Int))
             if (target != null) openPreview(target, view)
             drainNavigation()
             return
@@ -1719,6 +1771,10 @@ internal class MailModel @JvmOverloads constructor(
         val admittedReader = readerEpoch
         val admittedRefreshScope = scope(current)
         val explicitMailboxRefresh = (action == "refresh" || action == "batch" || action == "star" || action == "seen") && !reading && !current.optBoolean("unified")
+        val admittedRead = if (action == "read") {
+            // Draining the live fallback after a cache miss continues the same gesture.
+            pendingRead.value ?: startRead(current.getJSONArray("rows").getJSONObject(id as Int))
+        } else null
         beginOperation(when (action) {
             "refresh" -> OperationKind.REFRESH
             "read", "folder", "older", "newer", "cache" -> OperationKind.NAVIGATION
@@ -1818,9 +1874,16 @@ internal class MailModel @JvmOverloads constructor(
                     offline && action in listOf("refresh", "seen", "star", "batch") -> resume(request,routeLease)
                     offline && action in listOf("read", "folder", "older", "newer") -> {
                         val local = call(request,routeLease=routeLease,requireLease=routeLease!=null)
-                        if (local.label("error") == "Not cached. Refresh to reconnect.") resume(request,routeLease) else local
+                        if (local.label("error") == "Not cached. Refresh to reconnect." &&
+                            (admittedRead == null || pendingRead.value === admittedRead)) resume(request,routeLease) else local
                     }
                     else -> call(request,routeLease=routeLease,requireLease=routeLease!=null)
+                }
+                // A serialized worker cannot be interrupted inside JNI. A later
+                // A after A → B → A still owns a distinct reader and handles.
+                if (admittedRead != null && pendingRead.value !== admittedRead) {
+                    if (routed) active = null
+                    return@launch
                 }
                 confirmRemoval(reply)
                 if (routed && (action != "read" || !reply.has("rows"))) {
@@ -1979,7 +2042,8 @@ internal class MailModel @JvmOverloads constructor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                error(if (action == "submit") "Delivery uncertain. Check Sent before resending." else "Mail operation failed")
+                if (admittedRead == null || pendingRead.value === admittedRead)
+                    error(if (action == "submit") "Delivery uncertain. Check Sent before resending." else "Mail operation failed")
             }
             finally {
                 var safeToDrain = true

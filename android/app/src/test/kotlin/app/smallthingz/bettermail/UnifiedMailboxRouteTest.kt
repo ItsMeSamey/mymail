@@ -1,6 +1,8 @@
 package app.smallthingz.bettermail
 
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -35,6 +37,24 @@ class UnifiedMailboxRouteTest {
             .put("draftOwner",owner(id)).put("folder",selected).put("folders",folders("Archive","INBOX"))
             .put("rows",JSONArray(listOf(JSONObject().put("id",0).put("key","imap:11:8"),
                 JSONObject().put("id",1).put("key",uid))))
+    @Test fun largeRefreshFindsMovedSelectionAndRejectsAmbiguousTail() {
+        val target = checkNotNull(UnifiedMailboxRoute.row(page(), 0))
+        val refreshed = page(aIndex = 7, bIndex = 0, aFolder = 1)
+        val rows = JSONArray()
+        repeat(4096) { i -> rows.put(row(i, 7, 1, "imap:11:${i + 100}")) }
+        rows.put(3, row(3, 0)) // Same UID in another account.
+        rows.put(2048, row(2048, 7, 1))
+        refreshed.put("rows", rows)
+        assertEquals(2048, UnifiedMailboxRoute.find(refreshed, target))
+        rows.put(4095, row(4095, 7, 1))
+        assertNull(UnifiedMailboxRoute.find(refreshed, target))
+        rows.put(4095, JSONObject.NULL)
+        assertNull(UnifiedMailboxRoute.find(refreshed, target))
+        rows.put(4095, row(4095, 0, key = "imap:11:12345"))
+        rows.put(2048, row(2047, 7, 1))
+        assertNull(UnifiedMailboxRoute.find(refreshed, target))
+    }
+
     @Test fun backgroundPreviewsOnlyFillMatchingVisibleEnvelopes() {
         fun envelope(row: JSONObject) = row.put("mid", "m@example.invalid").put("bytes", 128)
             .put("subject", "Old subject").put("preview", "Old subject")
@@ -123,7 +143,7 @@ class UnifiedMailboxRouteTest {
                 cache(a, 0)
             } else {
                 assertEquals(0, request.getInt("folder"))
-                cache(a, 0).put("selected", request.getInt("id"))
+                cache(a, 0).put("selected", request.getInt("id")).put("body", "Archive")
             }
         }
         assertEquals(1, result?.optInt("selected"))
@@ -738,13 +758,65 @@ class UnifiedMailboxRouteTest {
         assertFalse(model.reading)
     }
 
+    @Test fun detachedBodyDecodeReleasesCacheWorkerAndHonorsCancellation() = runBlocking {
+        val worker = CachedMailNavigation.dispatcher
+        val decoding = java.util.concurrent.CountDownLatch(1)
+        val proceed = java.util.concurrent.CountDownLatch(1)
+        val payloads = arrayOfNulls<ByteArray>(3).apply { this[1] = ByteArray(64 * 1024) }
+        val slow = async(worker) {
+            val native = Thread.currentThread()
+            CachedMailNavigation.afterRead(payloads) {
+                decoding.countDown()
+                assertNotSame(native, Thread.currentThread())
+                check(proceed.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                payloads[1]!!.decodeToString()
+            }
+        }
+        try {
+            assertTrue(decoding.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            val next = async(worker) {
+                val native = Thread.currentThread()
+                CachedMailNavigation.afterRead(arrayOfNulls(3)) { assertSame(native, Thread.currentThread()) }
+                "ready"
+            }
+            assertEquals("ready", withTimeout(2000) { next.await() })
+            slow.cancel()
+        } finally { proceed.countDown() }
+        slow.join()
+        assertTrue(slow.isCancelled)
+    }
+
+    @Test fun supersededNativeReadDoesNotStartDecoding() = runBlocking {
+        val decoded = java.util.concurrent.atomic.AtomicBoolean(false)
+        val job = async(CachedMailNavigation.dispatcher) {
+            coroutineContext[kotlinx.coroutines.Job]!!.cancel()
+            CachedMailNavigation.afterRead(arrayOfNulls(3)) { decoded.set(true) }
+        }
+        job.join()
+        assertTrue(job.isCancelled)
+        assertFalse(decoded.get())
+    }
+
+    @Test fun cachedEnvelopeAloneCannotReplaceThePendingReader() = runBlocking {
+        val target = checkNotNull(CachedMailNavigation.reader(page(), 0))
+        suspend fun read(change: JSONObject.() -> Unit) = target.open("/fixture", JSONArray(), true) { request ->
+            if (request.getString("action") == "cache") cache(a)
+            else cache(a).put("selected", request.getInt("id")).apply(change)
+        }
+        assertNull(read { })
+        assertNull(read { put("body", JSONObject.NULL) })
+        assertNull(read { put("body", "").put("error", "Not cached. Refresh to reconnect.") })
+        assertEquals("", read { put("body", "") }?.getString("body"))
+        assertEquals("<p>Only HTML</p>", read { put("rich", "<p>Only HTML</p>") }?.getString("rich"))
+    }
+
     @Test fun cachedReaderRefusesWrongOwnerOrWrongSelectedMessage() = runBlocking {
         val target = checkNotNull(CachedMailNavigation.reader(page(), 0))
         assertNull(target.open("/fixture", JSONArray(), true) { cache(b) })
         assertNull(target.open("/fixture", JSONArray(), true) { cache(a).put("selected", 0) })
         val result = target.open("/fixture", JSONArray(), true) { request ->
             if (request.getString("action") == "cache") cache(a)
-            else cache(a).put("selected", request.getInt("id"))
+            else cache(a).put("selected", request.getInt("id")).put("body", "")
         }
         assertEquals(1, result?.optInt("selected"))
     }

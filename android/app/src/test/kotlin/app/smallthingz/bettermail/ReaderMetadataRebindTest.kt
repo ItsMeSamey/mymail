@@ -41,7 +41,7 @@ class ReaderMetadataRebindTest {
             val body = """<table><tr><td style="background-color:#ffffff;color:#000000;">
                 <span style="background-color:#993311;color:#ff9999;">Accent</span>
                 <img src="data:image/png;base64,iVBORw0KGgo=">
-                <a href="https://fixture.invalid/open" style="display:inline-block;background-color:#ffffff;">
+                <a href="https://fixture.invalid/open" style="display:inline-block;background-color:#ffffff;color:#000000;">
                 <span style="color:#000000;font-weight:650;">Read</span></a></td></tr></table>"""
             val message = page("Header\n\nRead", "Message", "Sender", "Recipient", 1700000000000L)
                 .put("rich", "<p>Header</p>$body")
@@ -63,13 +63,19 @@ class ReaderMetadataRebindTest {
             if (dark) {
                 fun color(value: Int) = "#%06x".format(value and 0xffffff)
                 assertTrue(css.contains("background-color:transparent!important;color:inherit!important"))
-                assertTrue(css.contains("body a[href]{color:${color(owner.palette.primary)}!important"))
+                val palette = owner.palette
+                val link = color(readerInk(palette.primary, palette.surface))
+                val buttonInk = color(readerInk(palette.onPrimaryContainer, palette.primaryContainer))
+                val prose = """body a[href]:not([style*="display:"])"""
+                assertTrue(css.contains("$prose{background-color:transparent!important;color:$link!important;text-decoration:underline!important}"))
+                // A blanket link override would break the authored button's paired colors.
+                assertFalse(css.contains("body a[href]{"))
                 assertTrue(css.contains("body a[href] span{color:inherit!important}"))
                 assertTrue(css.contains("{color:#ff9999!important}"))
                 assertFalse(css.contains("#993311") || css.contains("{color:#000000!important}"))
                 assertFalse(css.contains("body th{"))
-                assertTrue(css.contains("background-color:${color(owner.palette.primaryContainer)}!important"))
-                assertTrue(css.contains("color:${color(owner.palette.onPrimaryContainer)}!important"))
+                val fallback = """body a[href][style*="display:"]:not([style*="background-color:"])"""
+                assertTrue(css.contains("$fallback{background-color:${color(palette.primaryContainer)}!important;color:$buttonInk!important;text-decoration:none!important}"))
             }
             reader.destroy()
         } finally { controller.pause().stop().destroy() }
