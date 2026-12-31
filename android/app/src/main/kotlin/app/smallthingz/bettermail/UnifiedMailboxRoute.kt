@@ -92,7 +92,7 @@ internal object UnifiedMailboxRoute {
     fun sourceMetadata(view: JSONObject, index: Int): JSONObject? =
         owners(view)?.singleOrNull { it.index == index }?.value
 
-    private fun authoritativeRow(view: JSONObject, row: JSONObject): Row? {
+    private fun boundRow(view: JSONObject, row: JSONObject, source: Source): Row? {
         val rowId = int(row.opt("id")) ?: return null
         val index = int(row.opt("accountIndex")) ?: return null
         val folder = int(row.opt("folder")) ?: return null
@@ -100,14 +100,25 @@ internal object UnifiedMailboxRoute {
         val actual = view.optJSONArray("rows")?.optJSONObject(rowId) ?: return null
         if (int(actual.opt("id")) != rowId || int(actual.opt("accountIndex")) != index ||
             int(actual.opt("folder")) != folder || key(actual.opt("key")) != rowKey) return null
-        val source = source(view,index) ?: return null
-        if (int(source.value.opt("folder")) != folder) return null
-        // Duplicate stable record within this original account/folder is
-        // ambiguous. Duplicate UID in a different account is normal.
-        val all = entries(view.optJSONArray("rows")) ?: return null
-        if (all.count { int(it.opt("accountIndex")) == index &&
-                int(it.opt("folder")) == folder && key(it.opt("key")) == rowKey } != 1) return null
+        if (source.index != index || int(source.value.opt("folder")) != folder) return null
         return Row(source.owner, source.folderKey, rowKey, index, rowId)
+    }
+
+    private fun authoritativeRow(view: JSONObject, row: JSONObject): Row? {
+        val index = int(row.opt("accountIndex")) ?: return null
+        val source = source(view, index) ?: return null
+        val bound = boundRow(view, row, source) ?: return null
+        val folder = int(source.value.opt("folder")) ?: return null
+        val all = view.optJSONArray("rows") ?: return null
+        // The bound position already matched. Refuse any second occurrence
+        // in the same account/folder, including hidden or malformed siblings.
+        for (i in 0 until all.length()) {
+            val other = all.optJSONObject(i) ?: return null
+            if (i != bound.rowId && int(other.opt("accountIndex")) == index &&
+                int(other.opt("folder")) == folder &&
+                other.opt("key") == bound.key) return null
+        }
+        return bound
     }
     fun row(view: JSONObject, row: JSONObject): Row? = authoritativeRow(view,row)
     fun row(view: JSONObject, rowId: Int): Row? =
@@ -124,12 +135,27 @@ internal object UnifiedMailboxRoute {
     }
 
     fun capture(view: JSONObject, targets: List<JSONObject>, destinationIndex: Any? = null): Captured? {
-        if (targets.isEmpty()) return null
-        val rows = targets.map { authoritativeRow(view,it) ?: return null }
-        val first = rows.first()
-        if (rows.any { it.owner != first.owner || it.folderKey != first.folderKey || it.pageIndex != first.pageIndex } ||
-            rows.map { it.key }.distinct().size != rows.size) return null
-        val source = source(view,first.pageIndex) ?: return null
+        val first = targets.firstOrNull() ?: return null
+        val index = int(first.opt("accountIndex")) ?: return null
+        val source = source(view, index) ?: return null
+        val all = view.optJSONArray("rows") ?: return null
+        if (targets.size > all.length()) return null
+        val selected = HashMap<String, Int>(targets.size)
+        val rows = targets.map {
+            val bound = boundRow(view, it, source) ?: return null
+            if (selected.put(bound.key, bound.rowId) != null) return null
+            bound
+        }
+        // One pass over the original page. A matching key in another
+        // account is normal, but a second position in this folder is not.
+        val folder = int(source.value.opt("folder")) ?: return null
+        for (i in 0 until all.length()) {
+            val candidate = all.optJSONObject(i) ?: return null
+            if (int(candidate.opt("accountIndex")) != index || int(candidate.opt("folder")) != folder) continue
+            val candidateKey = candidate.opt("key") as? String ?: continue
+            val position = selected[candidateKey] ?: continue
+            if (position != i) return null
+        }
         val destination = if (destinationIndex != null && destinationIndex != JSONObject.NULL) {
             val index = int(destinationIndex) ?: return null
             folders(source.value)?.getOrNull(index) ?: return null
@@ -166,11 +192,21 @@ internal object UnifiedMailboxRoute {
             folderKey(snapshot) != captured.source.folderKey ||
             snapshot.opt("cached") != true || snapshot.opt("live") != false) return null
         val folder = int(snapshot.opt("folder")) ?: return null
-        val rows = entries(snapshot.optJSONArray("rows")) ?: return null
+        val rows = snapshot.optJSONArray("rows") ?: return null
+        val wanted = HashMap<String, Int>(captured.rows.size)
+        for (target in captured.rows) {
+            val validKey = key(target.key) ?: return null
+            if (wanted.put(validKey, -1) != null) return null
+        }
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: return null
+            val key = row.opt("key") as? String ?: continue
+            val previous = wanted[key] ?: continue
+            if (previous >= 0 || int(row.opt("id")) != i) return null
+            wanted[key] = i
+        }
         val positions = captured.rows.map { target ->
-            val i = rows.indices.singleOrNull { i -> key(rows[i].opt("key")) == target.key } ?: return null
-            if (int(rows[i].opt("id")) != i) return null
-            i
+            wanted.getValue(target.key).takeIf { it >= 0 } ?: return null
         }
         val destination = captured.destination?.let { expected ->
             val keys = folders(snapshot) ?: return null

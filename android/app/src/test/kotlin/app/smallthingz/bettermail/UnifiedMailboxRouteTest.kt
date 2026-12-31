@@ -188,6 +188,37 @@ class UnifiedMailboxRouteTest {
         } finally { prefs.clear() }
     }
 
+    @Test fun batchRebindKeepsSelectionOrderAndRejectsLateDuplicates() {
+        val view = page()
+        val pageRows = view.getJSONArray("rows")
+        val first = pageRows.getJSONObject(0)
+        val next = row(2, 0, key = "imap:11:8")
+        pageRows.put(next)
+        // The other account has the same UID as first. It must not be counted.
+        val selected = listOf(first, next)
+        val route = checkNotNull(UnifiedMailboxRoute.capture(view, selected, 1))
+        val mapped = checkNotNull(UnifiedMailboxRoute.remap(route, cache(a)))
+        assertEquals(listOf(1, 0), mapped.positions)
+        assertEquals(0, mapped.destination)
+        assertNull(UnifiedMailboxRoute.remap(route.copy(rows = route.rows + route.rows.first()), cache(a)))
+        assertNull(UnifiedMailboxRoute.capture(view, listOf(first, first)))
+        assertNull(UnifiedMailboxRoute.capture(view, listOf(first, pageRows.getJSONObject(1))))
+        assertNull(UnifiedMailboxRoute.capture(view, listOf(first, row(2, 0, key = "stale"))))
+        pageRows.put(row(3, 0))
+        assertNull(UnifiedMailboxRoute.capture(view, selected))
+        assertNull(UnifiedMailboxRoute.row(view, first))
+        pageRows.put(3, JSONObject.NULL)
+        assertNull(UnifiedMailboxRoute.capture(view, selected))
+        for (bad in listOf(row(2, 0), JSONObject.NULL)) {
+            val snapshot = cache(a)
+            snapshot.getJSONArray("rows").put(bad)
+            assertNull(UnifiedMailboxRoute.remap(route, snapshot))
+        }
+        val missing = cache(a)
+        missing.getJSONArray("rows").getJSONObject(0).put("key", "imap:12:8")
+        assertNull(UnifiedMailboxRoute.remap(route, missing))
+    }
+
     @Test fun originalPageOwnerNotMutableIndexAndExactDestinationRemap() = runBlocking {
         val original = page(aIndex=0,bIndex=1)
         val route = capture(original,1)
