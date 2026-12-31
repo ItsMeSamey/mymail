@@ -64,6 +64,27 @@ if(BUILD_TESTING)
     add_test(NAME mailbox_core_self_exec COMMAND core_process_checks "${mail_executable}")
     set_tests_properties(mailbox_core_self_exec PROPERTIES TIMEOUT 20)
 
+    # Execute the real GUI and Rust worker against a disposable Maildir.
+    if(UNIX)
+        add_executable(maildir_integration_checks maildir_integration_checks.cpp)
+        target_include_directories(maildir_integration_checks PRIVATE "${shared_ui}/qt/include")
+        target_link_libraries(maildir_integration_checks PRIVATE mymail_gui Qt6::Widgets Qt6::Test SmallThingz::BetterMailDesktop)
+        target_compile_features(maildir_integration_checks PRIVATE cxx_std_17)
+        add_dependencies(maildir_integration_checks mymail)
+        add_test(NAME real_maildir_window COMMAND maildir_integration_checks "${mail_executable}")
+        set_tests_properties(real_maildir_window PROPERTIES TIMEOUT 60)
+        # Packaging disables RPATH. Only the test driver links the GUI directly.
+        if(CMAKE_SKIP_RPATH AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
+                set_property(TEST real_maildir_window PROPERTY ENVIRONMENT_MODIFICATION
+                    "LD_LIBRARY_PATH=path_list_prepend:$<TARGET_FILE_DIR:mymail_gui>")
+            else()
+                set_property(TEST real_maildir_window PROPERTY ENVIRONMENT
+                    "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:mymail_gui>:$ENV{LD_LIBRARY_PATH}")
+            endif()
+        endif()
+    endif()
+
     # Each window test launches itself as the service. Never stage it beside mymail.
     foreach(test IN ITEMS interaction_checks delete_checks archive_checks add_account_checks launch_checks unified_smoke saved_draft_checks)
         add_executable(${test} ${test}.cpp)

@@ -93,16 +93,22 @@ public:
     explicit MessageList(QWidget *parent = nullptr) : QListWidget(parent) {
         preview.setSingleShot(true);
         connect(&preview, &QTimer::timeout, this, [this] {
+            if (onScheduled) onScheduled(nullptr);
             if (target.isValid() && target == currentIndex() && !isRowHidden(target.row()) && onPreview)
                 onPreview(currentItem());
         });
     }
-    std::function<void(QListWidgetItem *)> onPreview, onToggleCheck;
+    std::function<void(QListWidgetItem *)> onPreview, onToggleCheck, onScheduled;
     bool previewPending() const { return preview.isActive() && target.isValid() && target == currentIndex(); }
-    void cancelPreview() { preview.stop(); }
+    void cancelPreview() {
+        if (!preview.isActive()) return;
+        preview.stop();
+        if (onScheduled) onScheduled(nullptr);
+    }
     void schedulePreview(int delay = 100) {
         target = currentIndex();
         preview.start(delay);
+        if (onScheduled && previewPending() && !isRowHidden(target.row())) onScheduled(currentItem());
     }
     bool checking = false;
     bool selectionGesture() const { return selecting; }
@@ -486,7 +492,18 @@ inline void restoreFailedBatch(QListWidget &list, const QJsonObject &origin, con
     const QSignalBlocker block(&list);
     list.clearSelection();
     if (entryEpoch != currentEpoch || origin != page || !sameScope(origin, page)) return;
+    QSet<QString> keys;
+    keys.reserve(expected.size());
+    for (const auto &value : expected) {
+        const auto key = value.toString();
+        if (!key.isEmpty()) keys.insert(key);
+    }
+    if (keys.isEmpty()) return;
     const auto source = page.value("rows").toArray();
+    // One selection update for the entire receipt. Qt otherwise merges a
+    // growing set of ranges for every single restored item on the UI thread.
+    QItemSelection restored;
+    int first = -1, last = -1;
     for (int n = 0; n < list.count(); ++n) {
         auto *item = list.item(n);
         if (item->isHidden()) continue;
@@ -494,10 +511,16 @@ inline void restoreFailedBatch(QListWidget &list, const QJsonObject &origin, con
         if (i < 0 || i >= source.size()) continue;
         const auto row = source.at(i).toObject();
         const auto key = row.value("key").toString();
-        if (!key.isEmpty() && row.value("id").toInteger(-1) == i &&
-            item->data(StableKeyRole).toString() == key && expected.contains(row.value("key")))
-            item->setSelected(true);
+        if (!keys.contains(key) || row.value("id").toInteger(-1) != i ||
+            item->data(StableKeyRole).toString() != key) continue;
+        if (first < 0 || n != last + 1) {
+            if (first >= 0) restored.select(list.model()->index(first, 0), list.model()->index(last, 0));
+            first = n;
+        }
+        last = n;
     }
+    if (first >= 0) restored.select(list.model()->index(first, 0), list.model()->index(last, 0));
+    list.selectionModel()->select(restored, QItemSelectionModel::Select);
 }
 
 }

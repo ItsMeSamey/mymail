@@ -49,14 +49,17 @@ pub(crate) fn label_folders(folders: &mut [Value]) {
             *target = (rank, i);
         }
     }
+    // The role map has at most the nine standard slots. Avoid allocating
+    // and folding every provider name a second time for custom folders.
     for (i, f) in folders.iter_mut().enumerate() {
         let Some(raw) = f["key"].as_str() else {
             continue;
         };
-        f["unifiedFolder"] = match role(f).filter(|key| chosen[key].1 == i) {
-            Some(key) => json!(key),
-            None => json!(format!("custom:{raw}")),
-        };
+        let slot = chosen.iter().find_map(|(&key, &(_, index))| (index == i).then_some(key));
+        f["unifiedFolder"] = Value::String(match slot {
+            Some(key) => key.to_owned(),
+            None => format!("custom:{raw}"),
+        });
     }
 }
 
@@ -69,7 +72,7 @@ fn metadata(dir: &Path, id: &Value) -> Option<Value> {
     Some(page)
 }
 
-fn page_at(dir: &Path, id: &Value, mut latest: Value, index: usize, number: u32) -> Option<Value> {
+fn page_at(dir: &Path, id: &Value, latest: &mut Value, index: usize, number: u32) -> Option<Value> {
     let key = latest["folders"][index]["key"].as_str()?;
     if latest.get("revision").is_some()
         || latest["folder"] != index
@@ -83,15 +86,15 @@ fn page_at(dir: &Path, id: &Value, mut latest: Value, index: usize, number: u32)
         page["folders"] = latest["folders"].take();
         page["folder"] = json!(index);
         page["accountCounts"] = latest["accountCounts"].take();
-        latest = page;
+        *latest = page;
     }
-    Some(latest)
+    Some(latest.take())
 }
 
 pub(super) fn snapshot(dir: &Path, id: &Value, source: &Value) -> Option<Value> {
     let inbox = source["inbox"] == true;
     let exact = source["folderKey"].as_str();
-    let latest = metadata(dir, id)?;
+    let mut latest = metadata(dir, id)?;
     let (index, number) = if inbox || exact.is_some() {
         let index = latest["folders"]
             .as_array()?
@@ -110,7 +113,7 @@ pub(super) fn snapshot(dir: &Path, id: &Value, source: &Value) -> Option<Value> 
     } else {
         return Some(latest);
     };
-    page_at(dir, id, latest, index, number)
+    page_at(dir, id, &mut latest, index, number)
 }
 pub fn unified(request: &Value) -> Result<Value, &'static str> {
     let root = cache_root(request)?;
@@ -124,7 +127,7 @@ pub fn unified(request: &Value) -> Result<Value, &'static str> {
     for (index, record) in accounts.iter().enumerate() {
         let Some(id) = account(record) else { continue };
         let directory = root.join(key(&id));
-        let latest = metadata(&directory, &id).unwrap_or_default();
+        let mut latest = metadata(&directory, &id).unwrap_or_default();
         let hidden: std::collections::BTreeSet<_> = record["hiddenFolders"]
             .as_array()
             .into_iter()
@@ -152,9 +155,16 @@ pub fn unified(request: &Value) -> Result<Value, &'static str> {
                 }
             }
         }
-        let mut entry = json!({"index":index,"owner":{"host":id[0],"user":id[1]},"counts":latest["accountCounts"],
-            "folders":latest["folders"],"folder":source_index});
-        let page = source_index.and_then(|i| page_at(&directory, &id, latest, i, 1));
+        let mut page = source_index.and_then(|i| page_at(&directory, &id, &mut latest, i, 1));
+        // page_at moves the provider metadata only on success. A missing
+        // page still needs the exact folder list and counts in the drawer.
+        if let Some(view) = page.as_mut() {
+            previews::restore(&directory, &id, view, &mut preview_budget);
+        }
+        let metadata = page.as_mut().unwrap_or(&mut latest);
+        let mut entry = json!({"index":index,"owner":{"host":id[0],"user":id[1]},"folder":source_index});
+        entry["folders"] = metadata["folders"].take();
+        entry["counts"] = metadata["accountCounts"].take();
         let current = source_index.and_then(|i| entry["folders"][i]["key"].as_str())
             .is_some_and(|key| !pending_transfer(&directory, key).exists());
         // A cached header (even one with a snippet) is not proof of an offline body.
@@ -171,7 +181,6 @@ pub fn unified(request: &Value) -> Result<Value, &'static str> {
         let Some(mut page) = page else {
             continue;
         };
-        previews::restore(&directory, &id, &mut page, &mut preview_budget);
         let folder = page["folder"].take();
         if let Value::Array(mut source) = page["rows"].take() {
             source.retain(|row| row["id"].is_u64() && row["key"].is_string());
@@ -180,14 +189,14 @@ pub fn unified(request: &Value) -> Result<Value, &'static str> {
                 row["folder"] = folder.clone();
                 row["accountIndex"] = json!(index);
             }
-            rows.append(&mut source);
+            if rows.is_empty() {
+                rows = source;
+            } else {
+                rows.append(&mut source);
+            }
         }
     }
-    rows.sort_by_key(|row| std::cmp::Reverse(row["date"].as_i64()));
-    for (id, row) in rows.iter_mut().enumerate() {
-        row["id"] = json!(id);
-    }
-    let unread = rows.iter().filter(|row| row["read"] == false).count();
+    let unread = order_rows(&mut rows);
     let server_unread = (!account_counts.is_empty())
         .then(|| {
             account_counts.iter().try_fold(0u64, |sum, entry| {
@@ -219,10 +228,44 @@ pub fn unified(request: &Value) -> Result<Value, &'static str> {
     } else {
         None
     };
-    Ok(
-        json!({"unified":true,"unifiedFolder":selected,"folders":folders,"folder":index,"rows":rows,
-        "unread":count,"unreadOnPage":unread,"accountCounts":account_counts}),
-    )
+    // These trees are already JSON. Serializing them through json! again
+    // duplicates every message, preview and account folder during refresh.
+    let mut view = json!({"unified":true,"unifiedFolder":selected,"folder":index,
+        "unread":count,"unreadOnPage":unread});
+    view["folders"] = Value::Array(folders);
+    view["rows"] = Value::Array(rows);
+    view["accountCounts"] = Value::Array(account_counts);
+    Ok(view)
+}
+
+fn order_rows(rows: &mut [Value]) -> usize {
+    // Stable ordering preserves account and source order on tied or missing dates.
+    rows.sort_by_cached_key(|row| std::cmp::Reverse(row["date"].as_i64()));
+    let mut unread = 0;
+    for (id, row) in rows.iter_mut().enumerate() {
+        row["id"] = json!(id);
+        unread += usize::from(row["read"] == false);
+    }
+    unread
+}
+
+#[test]
+fn refresh_orders_ties_without_rebinding_sources() {
+    let mut rows = [
+        json!({"accountIndex":0,"sourceId":0,"date":null,"read":false}),
+        json!({"accountIndex":0,"sourceId":1,"date":4,"read":true}),
+        json!({"accountIndex":1,"sourceId":0,"date":6,"read":false}),
+        json!({"accountIndex":1,"sourceId":1,"date":4}),
+        json!({"accountIndex":1,"sourceId":2,"date":null,"read":true}),
+    ];
+    for _ in 0..2 {
+        assert_eq!(order_rows(&mut rows), 2);
+        for (id, (account, source)) in [(1,0),(0,1),(1,1),(0,0),(1,2)].into_iter().enumerate() {
+            assert_eq!(rows[id]["id"], id);
+            assert_eq!(rows[id]["accountIndex"], account);
+            assert_eq!(rows[id]["sourceId"], source);
+        }
+    }
 }
 
 #[test]
@@ -284,5 +327,53 @@ fn unified_folders_keep_provider_paths_and_account_visibility() {
     assert_eq!(uncached["accountCounts"][0]["cached"], false);
     assert_eq!(uncached["accountCounts"][0]["folder"], 2);
     assert!(uncached["rows"].as_array().unwrap().is_empty());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn partial_unified_view_retains_owner_counts_and_only_current_rows() {
+    let root = std::env::temp_dir().join(format!("mymail-partial-folders-{}", std::process::id()));
+    let mut records = Vec::new();
+    for i in 0..4 {
+        let user = format!("owner{i}");
+        records.push(json!({"host":"mail.invalid","user":user}));
+        if i == 3 { continue; } // No local mailbox for this account.
+        let id = identity("mail.invalid", &user);
+        let dir = root.join("bettermail-v1").join(key(&id));
+        fs::create_dir_all(&dir).unwrap();
+        let latest = json!({"owner":id, "folders":[
+            {"key":"Sent","name":"Sent"},{"key":"INBOX","name":"Inbox"},
+            {"key":"Out","name":"Outgoing","role":"sent"}],
+            "folder":2, "number":1, "revision":[3,1,9], "rows":[],
+            "accountCounts":{"scope":"inbox-and-declared-starred","observedAtMillis":42,"unread":i}});
+        write(&dir.join("page"), &serde_json::to_vec(&latest).unwrap()).unwrap();
+        if i == 2 { continue; } // Folder metadata only.
+        let inbox = json!({"owner":id,"folders":[{"key":"INBOX","name":"Inbox"}],
+            "folder":0,"number":1,"revision":[3,1,9],"accountCounts":{"unread":999},
+            "rows":[{"key":"imap:3:8","id":0,"subject":user,"read":false}]});
+        write(&page_file(&dir,"INBOX",1), &serde_json::to_vec(&inbox).unwrap()).unwrap();
+        let state = if i == 0 { "[3,1,9]" } else { "[4,1,9]" }; // Stale UID epoch.
+        write(&folder_state(&dir,"INBOX"), state.as_bytes()).unwrap();
+        write(&pending_transfer(&dir,"INBOX"), b"1").unwrap();
+    }
+    let request = json!({"path":root,"id":records});
+    let view = unified(&request).unwrap();
+    assert_eq!(view, unified(&request).unwrap());
+    assert_eq!(view["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(view["rows"][0]["subject"], "owner0");
+    assert_eq!(view["rows"][0]["folder"], 1);
+    assert_eq!(view["unreadOnPage"], 1);
+    assert!(view["unread"].is_null());
+    for i in 0..3usize {
+        let entry = &view["accountCounts"][i];
+        assert_eq!(entry["counts"]["unread"], i);
+        assert_eq!(entry["folders"][0]["unifiedFolder"], "custom:Sent");
+        assert_eq!(entry["folders"][2]["unifiedFolder"], "sent");
+        assert_eq!(entry["folder"], 1);
+        assert_eq!(entry["cached"], i == 0);
+        assert_eq!(entry["refreshRequired"], i == 0);
+    }
+    assert!(view["accountCounts"][3]["folders"].is_null());
+    assert!(view["accountCounts"][3]["counts"].is_null());
     fs::remove_dir_all(root).unwrap();
 }

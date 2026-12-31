@@ -51,6 +51,7 @@ struct Mailbox {
     // Count actual commands, not backfill UI requests. A server without
     // MODSEQ still requires historical flag/deletion reconciliation.
     selections: usize,
+    select_gate: Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>,
     envelope_fetches: usize,
     seen_uid: Option<u32>,
     condstore: bool,
@@ -120,6 +121,10 @@ impl Write for Script {
                 "LIST" => "* LIST () \"/\" INBOX\r\n",
                 "SELECT" => {
                     mailbox.selections += 1;
+                    if let Some((started, release)) = mailbox.select_gate.take() {
+                        started.send(()).unwrap();
+                        release.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+                    }
                     let strict=cmd.ends_with("(CONDSTORE)");
                     if strict {
                         assert!(mailbox.condstore);
@@ -306,6 +311,7 @@ fn fixture_revision(total:u32,user:&str,modseq:Option<u64>) -> (Account,Arc<Mute
         fail: false,
         eof_byte: None,
         selections: 0,
+        select_gate: None,
         envelope_fetches: 0,
         seen_uid: None,
         condstore: modseq.is_some(),
@@ -1246,4 +1252,369 @@ fn preview_repair_validates_snapshot_and_handles_long_multipart_mail() {
     assert_eq!(first(), "");
     write(&path, mail.as_bytes()).unwrap();
     assert_eq!(first(), "News & offers");
+}
+
+#[test]
+fn reordered_preview_cache_requires_the_exact_live_envelope() {
+    let (_cleanup, _, mut client, _, downloads) = connect(17);
+    client.dispatch(json!({"action":"refresh"})).unwrap();
+    let account = client.online.as_ref().unwrap();
+    let dir = client.cache.dir.as_ref().unwrap();
+    let file = page_file(dir, &account.folders[0].id, 1);
+    let mut saved = json_file(&file).unwrap();
+    let mut incoming = saved.clone();
+    for row in incoming["rows"].as_array_mut().unwrap() { row["preview"] = Value::Null; }
+    incoming["rows"][0]["preview"] = json!("Already visible");
+    let rows = saved["rows"].as_array_mut().unwrap();
+    for row in rows.iter_mut() { row["preview"] = row["key"].clone(); }
+    rows[1]["mid"] = json!("");
+    rows[2]["bytes"] = json!(999999);
+    rows[3]["mid"] = json!("another-message");
+    rows[4].as_object_mut().unwrap().remove("mid");
+    rows[5]["mid"] = json!(false);
+    rows[6]["preview"] = rows[6]["subject"].clone();
+    rows[7]["preview"] = json!("界".repeat(200));
+    let mut corrupt = rows[8].clone();
+    corrupt["doc"] = rows[9]["doc"].clone();
+    rows.reverse();
+    rows.insert(0, corrupt);
+    for (field, value) in [("owner",json!(["imap.invalid","other"])), ("uidValidity",json!(41))] {
+        let mut foreign = saved.clone();
+        foreign[field] = value;
+        write(&file, &serde_json::to_vec(&foreign).unwrap()).unwrap();
+        let mut view = incoming.clone();
+        client.cache.restore_previews(account, &mut view);
+        assert!(view == incoming);
+    }
+    write(&file, &serde_json::to_vec(&saved).unwrap()).unwrap();
+    client.cache.restore_previews(account, &mut incoming);
+    let rows = incoming["rows"].as_array().unwrap();
+    assert_eq!(rows[0]["preview"], "Already visible");
+    for i in [2, 3, 4, 5, 6, 8] { assert!(rows[i]["preview"].is_null(), "row {i}"); }
+    assert_eq!(rows[7]["preview"], "界".repeat(181));
+    for i in [1, 9, 16] { assert_eq!(rows[i]["preview"], rows[i]["key"]); }
+    assert!(downloads.lock().unwrap().is_empty());
+}
+
+#[test]
+fn swipe_preview_checks_the_current_folder_directory_and_exact_page() {
+    let (_cleanup, init, mut client, _, downloads) = connect(19);
+    client.dispatch(json!({"action":"warm"})).unwrap();
+    let dir = client.cache.dir.as_ref().unwrap();
+    let current = dir.join("page");
+    let mut latest = json_file(&current).unwrap();
+    let folder = latest["folders"][0]["key"].as_str().unwrap().to_owned();
+    let mut request = json!({"path":init["path"],"owner":init["id"],"folderKey":folder,
+        "number":1,"key":"imap:42:10019"});
+    assert!(peek(&request).is_ok());
+    for number in [0, 2, u32::MAX as u64 + 1] {
+        request["number"] = json!(number);
+        assert!(peek(&request).is_err());
+    }
+    request["number"] = json!(1);
+    for (k, v) in [("owner",json!(["imap.invalid","other"])), ("rows",Value::Null), ("folders",json!([]))] {
+        let mut wrong = latest.clone();
+        wrong[k] = v;
+        write(&current, &serde_json::to_vec(&wrong).unwrap()).unwrap();
+        assert!(peek(&request).is_err());
+    }
+    latest["folders"].as_array_mut().unwrap().reverse();
+    write(&current, &serde_json::to_vec(&latest).unwrap()).unwrap();
+    assert!(peek(&request).is_ok());
+    write(&pending_transfer(dir, &folder), b"pending").unwrap();
+    assert!(peek(&request).is_err());
+    assert_eq!(downloads.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn warmed_first_page_completes_parked_history_and_repairs_missing_originals() {
+    let (_cleanup, init, mut client, mailbox, downloads) = connect_revision(107, Some(10));
+    let step = |page: u32| json!({"action":"backfill","page":page,"id":init["id"]});
+    let warmed = client.dispatch(json!({"action":"warm"})).unwrap();
+    assert_eq!(warmed["rows"][0]["preview"], "Message 10107");
+    let dir = client.cache.dir.clone().unwrap();
+    let folder = client.online.as_ref().unwrap().folders[0].id.clone();
+    let receipt = history_receipt(&dir, &folder);
+    client.dispatch(json!({"action":"history-start"})).unwrap();
+    assert_eq!(client.dispatch(step(2)).unwrap()["next"], 3);
+    assert!(!receipt.exists());
+    assert_eq!(client.dispatch(step(3)).unwrap()["next"], Value::Null);
+    assert_eq!(json_file(&receipt), Some(json!([42,107,30107,10])));
+    let downloaded = downloads.lock().unwrap().len();
+    let last = page_file(&dir, &folder, 3);
+    let original_path = dir.join(json_file(&last).unwrap()["rows"][0]["doc"].as_str().unwrap());
+    let stamp = last.metadata().unwrap().modified().unwrap();
+    {
+        let mut server = mailbox.lock().unwrap();
+        server.selections = 0;
+        server.envelope_fetches = 0;
+    }
+    assert_eq!(client.dispatch(step(2)).unwrap(), json!({"next":null}));
+    {
+        let server = mailbox.lock().unwrap();
+        assert_eq!((server.selections, server.envelope_fetches), (1, 0));
+    }
+    assert_eq!(downloads.lock().unwrap().len(), downloaded);
+    assert_eq!(last.metadata().unwrap().modified().unwrap(), stamp);
+    fs::remove_file(&original_path).unwrap();
+    assert_eq!(client.dispatch(step(2)).unwrap()["next"], 3);
+    assert_eq!(client.dispatch(step(3)).unwrap()["next"], Value::Null);
+    assert_eq!(downloads.lock().unwrap().len(), downloaded + 1);
+    assert_eq!(fs::read_to_string(original_path).unwrap(), original(10007));
+}
+
+#[test]
+fn changed_history_reuses_the_probe_selection_and_preserves_the_reader() {
+    let (_cleanup, _, mut client, mailbox, downloads) = connect_revision(104, Some(10));
+    let step = |page: u32| json!({"action":"backfill","page":page});
+    client.dispatch(json!({"action":"warm"})).unwrap();
+    for page in 2..=3 { client.dispatch(step(page)).unwrap(); }
+    let dir = client.cache.dir.clone().unwrap();
+    let folder = client.online.as_ref().unwrap().folders[0].id.clone();
+    let receipt = history_receipt(&dir, &folder);
+    assert_eq!(json_file(&receipt), Some(json!([42,104,30104,10])));
+    let downloaded = downloads.lock().unwrap().len();
+    let opened = client.dispatch(json!({"action":"read","folder":0,"key":"imap:42:10104"})).unwrap();
+    let handle = opened["original"]["id"].as_i64().unwrap();
+    for (page, revision) in [(2, 11), (1, 12)] {
+        {
+            let mut server = mailbox.lock().unwrap();
+            server.modseq = Some(revision);
+            server.seen_uid = Some(10001);
+            server.selections = 0;
+            server.envelope_fetches = 0;
+        }
+        assert_eq!(client.dispatch(step(page)).unwrap()["next"], page + 1);
+        {
+            let server = mailbox.lock().unwrap();
+            assert_eq!((server.selections,server.envelope_fetches), (1,1));
+        }
+        for n in page+1..=3 { client.dispatch(step(n)).unwrap(); }
+        let last = json_file(&page_file(&dir, &folder, 3)).unwrap();
+        assert_eq!(last["rows"][3]["read"], true);
+        // A page-two start cannot publish a receipt across an older page one.
+        let expected = if page == 2 { 10 } else { 12 };
+        assert_eq!(json_file(&receipt), Some(json!([42,104,30104,expected])));
+        let body = original(10104);
+        assert!(client.online.as_ref().unwrap().pending(0));
+        assert_eq!(client.files.fetch_raw(&json!(handle)).unwrap(), body.as_bytes());
+    }
+    assert_eq!(downloads.lock().unwrap().len(), downloaded);
+}
+
+#[test]
+fn projected_history_requires_exact_folder_epoch_and_canonical_row_identity() {
+    let (_cleanup, _, mut client, mailbox, _) = connect_revision(57, Some(11));
+    let step = |page: u32| json!({"action":"backfill","page":page});
+    for page in 1..=2 { client.dispatch(step(page)).unwrap(); }
+    let dir = client.cache.dir.as_ref().unwrap();
+    let account = client.online.as_ref().unwrap();
+    let folder = &account.folders[0].id;
+    let revision = account.selected_history_revision().unwrap();
+    let path = page_file(dir, folder, 2);
+    let page = json_file(&path).unwrap();
+    let valid = || complete_history_cache(dir, &client.cache.id, folder, revision);
+    assert!(valid());
+    for (field, value) in [
+        ("folder", json!(999)), ("number", json!(1)), ("uidValidity", json!(43)),
+        ("owner", json!(["imap.invalid","other"])), ("revision", json!([42,57,30056])),
+        ("historyRevision", json!([42,57,30057,12])), ("rows", json!([])),
+    ] {
+        let mut invalid = page.clone();
+        invalid[field] = value;
+        write(&path, &serde_json::to_vec(&invalid).unwrap()).unwrap();
+        assert!(!valid(), "{field}");
+    }
+    for (field, value) in [
+        ("key", json!("imap:42:010007")), ("key", json!("imap:42:+10007")),
+        ("mid", json!(false)), ("doc", page["rows"][1]["doc"].clone()),
+        ("bytes", json!(1)),
+    ] {
+        let mut invalid = page.clone();
+        invalid["rows"][0][field] = value;
+        write(&path, &serde_json::to_vec(&invalid).unwrap()).unwrap();
+        assert!(!valid(), "{field}");
+    }
+    write(&path, &serde_json::to_vec(&page).unwrap()).unwrap();
+    assert!(valid());
+    {
+        let mut server = mailbox.lock().unwrap();
+        server.epoch += 1;
+        server.envelope_fetches = 0;
+    }
+    assert!(client.dispatch(step(2)).is_err());
+    assert!(!client.online.as_ref().unwrap().selection_valid());
+    assert_eq!(mailbox.lock().unwrap().envelope_fetches, 0);
+}
+
+#[test]
+fn independent_swipe_reads_paintable_text_before_history_select_returns() {
+    use std::sync::mpsc::channel;
+    use std::time::{Duration, Instant};
+    let (_cleanup, init, mut client, mailbox, downloads) = connect_revision(61, Some(17));
+    client.dispatch(json!({"action":"warm"})).unwrap();
+    let step = json!({"action":"backfill","page":2});
+    assert!(client.dispatch(step.clone()).unwrap()["next"].is_null());
+    let folder = &client.online.as_ref().unwrap().folders[0].id;
+    let request = json!({"action":"cache-peek","path":init["path"],"owner":init["id"],
+        "folderKey":folder,"number":1,"key":"imap:42:10060"});
+    let (started, wait) = channel();
+    let (release, gate) = channel();
+    let downloaded = downloads.lock().unwrap().len();
+    mailbox.lock().unwrap().select_gate = Some((started, gate));
+    let worker = std::thread::spawn(move || {
+        wait.recv_timeout(Duration::from_secs(5)).unwrap();
+        let start = Instant::now();
+        let view = Client::default().dispatch(request).unwrap();
+        assert_eq!(view["key"], "imap:42:10060");
+        assert!(view["body"].as_str().unwrap().contains("Message 10060"));
+        assert!(view.get("original").is_none() && view.get("files").is_none());
+        eprintln!("cache-peek to useful body before SELECT release us {}", start.elapsed().as_micros());
+        release.send(()).unwrap();
+    });
+    assert_eq!(client.dispatch(step).unwrap(), json!({"next":null}));
+    worker.join().unwrap();
+    assert_eq!(downloads.lock().unwrap().len(), downloaded);
+}
+
+#[test]
+fn unchanged_condstore_refresh_keeps_visible_rows_without_refetching_flags() {
+    let (_cleanup, _, mut client, mailbox, downloads) = connect_revision(143, Some(10));
+    let refresh = json!({"action":"refresh"});
+    let warm = json!({"action":"warm"});
+    let initial = client.dispatch(warm.clone()).unwrap();
+    let dir = client.cache.dir.clone().unwrap();
+    let snapshot = dir.join("page");
+    let stamp = snapshot.metadata().unwrap().modified().unwrap();
+    let fetched = downloads.lock().unwrap().len();
+    {
+        let mut server = mailbox.lock().unwrap();
+        server.selections = 0;
+        server.envelope_fetches = 0;
+    }
+    let view = client.dispatch(refresh.clone()).unwrap();
+    assert!(view["rows"] == initial["rows"]);
+    client.dispatch(warm.clone()).unwrap();
+    assert_eq!(stamp, snapshot.metadata().unwrap().modified().unwrap());
+    assert_eq!(downloads.lock().unwrap().len(), fetched);
+    {
+        let mut server = mailbox.lock().unwrap();
+        assert_eq!((server.selections, server.envelope_fetches), (1,0));
+        server.seen_uid = Some(10143);
+        server.modseq = Some(11);
+    }
+    let changed = client.dispatch(refresh.clone()).unwrap();
+    assert_eq!(changed["rows"][0]["read"], true);
+    assert_eq!(changed["rows"][0]["preview"], "Message 10143");
+    assert_eq!(mailbox.lock().unwrap().envelope_fetches, 1);
+    // Even a numerically equal MODSEQ must not mask a changed sequence window.
+    {
+        let mut server = mailbox.lock().unwrap();
+        server.total += 1;
+        server.uid_next += 1;
+    }
+    let delivered = client.dispatch(refresh.clone()).unwrap();
+    assert_eq!(delivered["rows"][0]["key"], "imap:42:10144");
+    assert_eq!(delivered["rows"][1]["preview"], "Message 10143");
+    client.dispatch(warm).unwrap();
+    assert_eq!(downloads.lock().unwrap().last().unwrap(), &vec![10144]);
+    assert_eq!(mailbox.lock().unwrap().envelope_fetches, 2);
+    mailbox.lock().unwrap().epoch += 1;
+    let replaced = client.dispatch(refresh).unwrap();
+    assert_eq!(replaced["rows"][0]["key"], "imap:43:10144");
+    assert_ne!(replaced["rows"][0]["preview"], "Message 10144");
+    assert_eq!(mailbox.lock().unwrap().envelope_fetches, 3);
+}
+
+#[test]
+fn unproven_refresh_revision_never_reuses_visible_flags() {
+    let (_cleanup, _, mut client, mailbox, _) = connect_revision(67, Some(12));
+    let refresh = json!({"action":"refresh"});
+    {
+        let mut server = mailbox.lock().unwrap();
+        server.ambiguous_modseq = true;
+        server.envelope_fetches = 0;
+        server.seen_uid = Some(10067);
+    }
+    assert_eq!(client.dispatch(refresh.clone()).unwrap()["rows"][0]["read"], true);
+    {
+        let mut server = mailbox.lock().unwrap();
+        server.ambiguous_modseq = false;
+        server.modseq = None;
+        server.seen_uid = None;
+    }
+    assert_eq!(client.dispatch(refresh.clone()).unwrap()["rows"][0]["read"], false);
+    mailbox.lock().unwrap().seen_uid = Some(10067);
+    assert_eq!(client.dispatch(refresh.clone()).unwrap()["rows"][0]["read"], true);
+    assert_eq!(mailbox.lock().unwrap().envelope_fetches, 3);
+    mailbox.lock().unwrap().condstore_no = true;
+    assert!(client.dispatch(refresh).is_err());
+    assert!(!client.online.as_ref().unwrap().selection_valid());
+}
+
+#[test]
+#[cfg(not(target_os = "android"))]
+fn parked_navigation_selects_only_the_requested_page() {
+    let (_cleanup, init, mut client, mailbox, downloads) = connect_revision(113, Some(8));
+    client.dispatch(json!({"action":"warm"})).unwrap();
+    let initial = downloads.lock().unwrap().len();
+    let resume = |action:&str| json!({"action":"resume","liveConnection":true,
+        "id":init["id"],"changes":{"action":action}});
+    client.park_mailbox().unwrap();
+    client.dispatch(init.clone()).unwrap();
+    {
+        let mut server = mailbox.lock().unwrap();
+        server.selections = 0;
+        server.envelope_fetches = 0;
+    }
+    let second = client.dispatch(resume("older")).unwrap();
+    assert_eq!(second["number"], 2);
+    assert_eq!(second["rows"][0]["key"], "imap:42:10063");
+    {
+        let server = mailbox.lock().unwrap();
+        assert_eq!((server.selections,server.envelope_fetches), (1,1));
+    }
+    client.park_mailbox().unwrap();
+    client.dispatch(init.clone()).unwrap();
+    let same = client.dispatch(resume("refresh")).unwrap();
+    assert_eq!(same["number"], 2);
+    assert!(same["rows"] == second["rows"]);
+    {
+        let mut server = mailbox.lock().unwrap();
+        assert_eq!((server.selections,server.envelope_fetches), (2,1));
+        server.modseq = Some(9);
+        server.seen_uid = Some(10063);
+    }
+    client.park_mailbox().unwrap();
+    client.dispatch(init.clone()).unwrap();
+    let updated = client.dispatch(resume("refresh")).unwrap();
+    assert_eq!(updated["rows"][0]["read"], true);
+    assert_eq!(downloads.lock().unwrap().len(), initial);
+    let server = mailbox.lock().unwrap();
+    assert_eq!((server.selections,server.envelope_fetches), (3,2));
+}
+
+#[test]
+fn visible_refresh_after_rejected_selection_revalidates_before_reuse() {
+    let (_cleanup, _, mut client, mailbox, _) = connect_revision(63, Some(9));
+    let refresh = json!({"action":"refresh"});
+    {
+        let mut server = mailbox.lock().unwrap();
+        server.condstore_no = true;
+        server.selections = 0;
+        server.envelope_fetches = 0;
+    }
+    assert!(client.dispatch(refresh.clone()).is_err());
+    {
+        let mut server = mailbox.lock().unwrap();
+        server.condstore_no = false;
+        server.seen_uid = Some(10063);
+    }
+    let fresh = client.dispatch(refresh.clone()).unwrap();
+    assert_eq!(fresh["rows"][0]["read"], true);
+    assert!(client.online.as_ref().unwrap().selection_valid());
+    let stable = client.dispatch(refresh).unwrap();
+    assert!(stable["rows"] == fresh["rows"]);
+    let server = mailbox.lock().unwrap();
+    assert_eq!((server.selections, server.envelope_fetches), (3,1));
 }

@@ -15,6 +15,7 @@ use std::{
 const MARK: &str = "<!--bm-image:";
 const MAX: usize = 2 * 1024 * 1024;
 const MAX_PRESENTATION_TOKEN: usize = 16 * 1024;
+const MAX_RESPONSE: usize = 6 * 1024 * 1024;
 const MAX_MARKERS: usize = 32;
 
 // A successful raster already resides in the response string. Retain only
@@ -22,14 +23,30 @@ const MAX_MARKERS: usize = 32;
 // The output is append-only for this operation, so offsets survive growth.
 #[derive(Clone)]
 enum RasterPrefix<'a> {
-    Fresh(&'a str),
+    Fresh(&'static str, &'a [u8]),
     Existing(std::ops::Range<usize>),
 }
 impl RasterPrefix<'_> {
+    fn len(&self) -> usize {
+        match self {
+            Self::Fresh(kind, bytes) => r#"<img src="data:image/;base64,""#.len() + kind.len() + bytes.len().div_ceil(3) * 4,
+            Self::Existing(range) => range.len(),
+        }
+    }
+
     fn append(self, html: &mut String) -> std::ops::Range<usize> {
         let start = html.len();
         match self {
-            Self::Fresh(value) => html.push_str(value),
+            Self::Fresh(kind, bytes) => {
+                // Encode into the response once. Leave room for the closing
+                // attributes so a large URI need not grow just for the suffix.
+                html.reserve(self.len() + 256);
+                html.push_str("<img src=\"data:image/");
+                html.push_str(kind);
+                html.push_str(";base64,");
+                STANDARD.encode_string(bytes, html);
+                html.push('"');
+            }
             Self::Existing(range) => html.extend_from_within(range),
         }
         start..html.len()
@@ -113,8 +130,14 @@ pub(crate) struct PicturePresentation<'a> {
     pub padding: Option<[u8; 4]>,
 }
 impl<'a> PicturePresentation<'a> {
-    pub(crate) fn write(&self, html: &mut String, raster: &str) -> Option<()> {
-        self.write_prefix(html, RasterPrefix::Fresh(raster.strip_suffix('>')?)).map(|_| ())
+    pub(crate) fn write_inline(&self, html: &mut String, bytes: &[u8], limit: usize) -> bool {
+        let Some(kind) = raster_kind(bytes) else { return false };
+        let image = RasterPrefix::Fresh(kind, bytes);
+        let start = html.len();
+        if image.len() >= limit.saturating_sub(start) { return false; }
+        if self.write_prefix(html, image).is_some() && html.len() <= limit { return true; }
+        html.truncate(start);
+        false
     }
 
     fn write_prefix(&self, html: &mut String, raster: RasterPrefix<'_>) -> Option<std::ops::Range<usize>> {
@@ -217,25 +240,30 @@ impl<'a> PicturePresentation<'a> {
     }
 }
 
-pub fn raster(bytes: &[u8]) -> Option<String> {
-    if bytes.len() > MAX {
-        return None;
-    }
-    let kind = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        "png"
-    } else if bytes.starts_with(b"\xff\xd8\xff") {
-        "jpeg"
-    } else if bytes.starts_with(b"GIF89a") || bytes.starts_with(b"GIF87a") {
-        "gif"
-    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
-        "webp"
+// Only check container framing here. Native readers own decoding. A
+// signature by itself must not retire a linked picture's visible fallback.
+fn raster_kind(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.len() > MAX { return None; }
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR") && bytes.len() >= 57
+        && bytes[33..].windows(12).rev().any(|w| w == b"\0\0\0\0IEND\xae\x42\x60\x82")
+    {
+        Some("png")
+    } else if bytes.starts_with(b"\xff\xd8\xff") && bytes.len() >= 16
+        && bytes.windows(2).rev().any(|w| w == b"\xff\xd9")
+    {
+        Some("jpeg")
+    } else if (bytes.starts_with(b"GIF89a") || bytes.starts_with(b"GIF87a"))
+        && bytes.len() >= 26 && bytes[13..].contains(&0x3b)
+    {
+        Some("gif")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP")
+        && bytes.len() >= 20 && matches!(&bytes[12..16], b"VP8 " | b"VP8L" | b"VP8X")
+    {
+        let size = u32::from_le_bytes(bytes[4..8].try_into().ok()?) as usize;
+        (12..=bytes.len() - 8).contains(&size).then_some("webp")
     } else {
-        return None;
-    };
-    Some(format!(
-        "<img src=\"data:image/{kind};base64,{}\">",
-        STANDARD.encode(bytes)
-    ))
+        None
+    }
 }
 
 fn fetch(agent: &ureq::Agent, src: &str) -> Option<Vec<u8>> {
@@ -287,7 +315,7 @@ fn image_agent() -> ureq::Agent {
 pub fn load(request: &Value) -> Result<Value, &'static str> {
     // Cached-only rendering must not initialize a network client.
     let mut agent = None;
-    load_with(request, cache::read, |src| fetch(agent.get_or_insert_with(image_agent), src))
+    load_with(request, |path| cache::read_limited(path, MAX), |src| fetch(agent.get_or_insert_with(image_agent), src))
 }
 
 fn load_with(
@@ -315,7 +343,7 @@ fn load_with(
         };
         let (token, encoded_presentation) = token.split_once(':')
             .map_or((token, None), |(src, metadata)| (src, Some(metadata)));
-        if i < MAX_MARKERS && token.len() < 5600 && html.len() < 6 * 1024 * 1024 {
+        if i < MAX_MARKERS && token.len() < 5600 && html.len() < MAX_RESPONSE {
             let metadata = encoded_presentation.and_then(|encoded| {
                 if encoded.len() > MAX_PRESENTATION_TOKEN { return None; }
                 serde_json::from_slice::<Value>(&STANDARD.decode(encoded).ok()?).ok()
@@ -332,7 +360,7 @@ fn load_with(
             let fresh = if existing.is_none() {
                 let path = dir.join(format!("{:x}.img", Sha256::digest(token)));
                 read_image(&path)
-                    .and_then(|bytes| raster(&bytes))
+                    .and_then(|bytes| Some((raster_kind(&bytes)?, bytes)))
                     .or_else(|| {
                         if !fetch_allowed || start.elapsed() > Duration::from_secs(10) {
                             return None;
@@ -342,35 +370,39 @@ fn load_with(
                             return None;
                         }
                         let bytes = fetch_image(&src)?;
-                        let image = raster(&bytes)?;
+                        let kind = raster_kind(&bytes)?;
                         if cache::write(&path, &bytes).is_ok() {
                             changed = true;
                         }
-                        Some(image)
+                        Some((kind, bytes))
                     })
             } else { None };
             let image = existing.clone().map(RasterPrefix::Existing)
-                .or_else(|| fresh.as_deref().and_then(|image| image.strip_suffix('>')).map(RasterPrefix::Fresh));
+                .or_else(|| fresh.as_ref().map(|(kind, bytes)| RasterPrefix::Fresh(kind, bytes)));
             if let Some(image) = image {
-                let range = if let Some(presentation) = presentation {
-                    let range = presentation.write_prefix(&mut html, image);
-                    if range.is_none() {
-                        missing = true;
-                    } else if let Some(fallback) = presentation.linked_fallback() {
-                        // Full desktop HTML carries the paired fallback. Match
-                        // its complete regenerated bytes; Android's marker-only
-                        // request has no pair and keeps its existing line framing.
-                        tail = tail.strip_prefix(&fallback).unwrap_or(tail);
-                    }
-                    range
+                let start = html.len();
+                // Check before encoding or duplicating a potentially multi-MiB
+                // source. Only a complete fitted replacement consumes its label.
+                let range = if image.len() >= MAX_RESPONSE - start {
+                    None
+                } else if let Some(presentation) = &presentation {
+                    presentation.write_prefix(&mut html, image)
                 } else {
-                    // Existing source-only markers remain readable.
                     let range = image.append(&mut html);
                     html.push('>');
                     Some(range)
                 };
+                let Some(range) = range.filter(|_| html.len() <= MAX_RESPONSE) else {
+                    html.truncate(start);
+                    limited = true;
+                    html.push_str(tail);
+                    continue;
+                };
+                if let Some(fallback) = presentation.as_ref().and_then(PicturePresentation::linked_fallback) {
+                    tail = tail.strip_prefix(&fallback).unwrap_or(tail);
+                }
                 if existing.is_none() {
-                    if let Some(range) = range { memo.remember(token, range); }
+                    memo.remember(token, range);
                 }
             } else {
                 missing = true
@@ -385,12 +417,72 @@ fn load_with(
     if changed {
         trim(dir)
     }
-    Ok(json!({"html":html,"missing":missing,"limited":limited}))
+    let mut result = json!({"missing":missing,"limited":limited});
+    result["html"] = Value::String(html);
+    Ok(result)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn small_png() -> Vec<u8> {
+        STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGMQaPgARwzEcQBiUhgBrsojNwAAAABJRU5ErkJggg==").unwrap()
+    }
+
+    #[test]
+    fn bounded_inline_rasters_preserve_exact_sources_and_rollback_on_overflow() {
+        // Solid 4x4 synthetic images, produced by the system image codecs.
+        let action = PicturePresentation { align: None, link: Some("https://example.org/open"),
+            alt: "View", width: Some(48), max_height: None, padding: None };
+        for (kind, bytes) in [
+            ("png", small_png()),
+            ("jpeg", STANDARD.decode("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAEAAQDAREAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAVAQEBAAAAAAAAAAAAAAAAAAAGCf/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AD3VTB3/2Q==").unwrap()),
+            ("gif", STANDARD.decode("R0lGODlhBAAEAPAAAAAA/wAAACH5BAAAAAAALAAAAAAEAAQAAAIEhI8JBQA7").unwrap()),
+            ("webp", STANDARD.decode("UklGRjgAAABXRUJQVlA4ICwAAACQAQCdASoEAAQAAgA0JaACdLoAA5gA/vmTb/+QH/+QH/+QH/8gP+IXeyAwAA==").unwrap()),
+        ] {
+            let mut html = String::from("before");
+            assert!(action.write_inline(&mut html, &bytes, MAX_RESPONSE));
+            let expected = format!("data:image/{kind};base64,{}", STANDARD.encode(&bytes));
+            assert!(html.contains(&expected) && html.ends_with("</a>"));
+            let mut edge = String::from("before");
+            assert!(!action.write_inline(&mut edge, &bytes, html.len() - 1));
+            assert_eq!(edge, "before");
+            assert!(action.write_inline(&mut edge, &bytes, html.len()));
+            assert_eq!(edge, html);
+        }
+    }
+
+    #[test]
+    fn truncated_picture_never_retires_the_only_button_label() {
+        let fixture = ImageLimitFixture::new("broken-action");
+        let action = PicturePresentation { align: None, link: Some("https://example.org/open"),
+            alt: "Read & review", width: Some(128), max_height: None, padding: None };
+        let marker = action.marker("https://example.invalid/cached.png").unwrap();
+        let fallback = action.linked_fallback().unwrap();
+        let request = json!({"path":fixture.0, "id":format!("{marker}{fallback}next"), "enabled":false});
+        let png = small_png();
+        for bytes in [&png[..8], &png[..png.len()-12], b"GIF89a", b"\xff\xd8\xff", b"RIFF\x30\0\0\0WEBP"] {
+            let reply = load_with(&request, |_| Some(bytes.to_vec()), |_| panic!("offline")).unwrap();
+            assert_eq!(reply["missing"], true);
+            assert_eq!(reply["html"], format!("{fallback}next"));
+        }
+    }
+
+    #[test]
+    fn last_image_cannot_cross_response_limit_or_consume_the_action() {
+        let fixture = ImageLimitFixture::new("last-image");
+        let action = PicturePresentation { align: None, link: Some("https://example.org/open"),
+            alt: "Review", width: Some(128), max_height: None, padding: None };
+        let marker = action.marker("https://example.invalid/cached.png").unwrap();
+        let fallback = action.linked_fallback().unwrap();
+        let prefix = "x".repeat(6 * 1024 * 1024 - 128);
+        let result = fixture.run(format!("{prefix}{marker}{fallback}next"));
+        assert_eq!(result["limited"], true);
+        assert_eq!(result["missing"], false);
+        let html = result["html"].as_str().unwrap();
+        assert_eq!(html.strip_prefix(&prefix), Some(format!("{fallback}next").as_str()));
+    }
+
     struct ImageLimitFixture(std::path::PathBuf);
     impl ImageLimitFixture {
         fn new(label: &str) -> Self {
@@ -399,7 +491,7 @@ mod tests {
             cache::private_dir(&dir).unwrap();
             let token = STANDARD.encode("https://example.invalid/cached.png");
             let path = dir.join(format!("{:x}.img", Sha256::digest(&token)));
-            cache::write(&path, b"\x89PNG\r\n\x1a\n").unwrap();
+            cache::write(&path, &small_png()).unwrap();
             Self(dir)
         }
         fn run(&self, body: String) -> Value {
@@ -448,13 +540,13 @@ mod tests {
         assert_eq!((reads, bytes, network_calls), (1, 77_048, 0));
         assert_eq!(reply["missing"], false);
         assert_eq!(reply["limited"], false);
-        assert_eq!(reply["html"], raster(&png).unwrap().repeat(MAX_MARKERS));
+        let expected = format!("<img src=\"data:image/png;base64,{}\">", STANDARD.encode(&png));
+        assert_eq!(reply["html"], expected.repeat(MAX_MARKERS));
         // The memo can store only borrowed tokens + output offsets on stack.
         assert!(std::mem::size_of::<ImageMemo<'_>>() <= MAX_MARKERS * 4 * std::mem::size_of::<usize>() + std::mem::size_of::<usize>());
-        let prefix = raster(&png).unwrap();
-        let prefix = prefix.strip_suffix('>').unwrap();
+        let prefix = expected.strip_suffix('>').unwrap();
         let mut html = String::with_capacity(prefix.len() * 2);
-        let first = RasterPrefix::Fresh(prefix).append(&mut html);
+        let first = RasterPrefix::Fresh("png", &png).append(&mut html);
         let allocated = html.as_ptr();
         assert_eq!(RasterPrefix::Existing(first).append(&mut html), prefix.len()..prefix.len()*2);
         assert_eq!(html.as_ptr(), allocated);
@@ -539,7 +631,7 @@ mod tests {
         let source_token = STANDARD.encode(src);
         let path = dir.join(format!("{:x}.img", Sha256::digest(&source_token)));
         cache::private_dir(&dir).unwrap();
-        cache::write(&path, b"\x89PNG\r\n\x1a\n").unwrap();
+        cache::write(&path, &small_png()).unwrap();
         let first = PicturePresentation { align: None, link: Some("https://example.org/first"),
             alt: r#"" onerror="unsafe"#, width: Some(23), max_height: None, padding: None };
         let second = PicturePresentation { align: Some("center"), link: Some("https://example.org/second"),
@@ -595,7 +687,7 @@ mod tests {
         // Real, small PNG from the passive renderer's synthetic fixture.
         let bytes = STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGMQaPgARwzEcQBiUhgBrsojNwAAAABJRU5ErkJggg==").unwrap();
         cache::write(&path,&bytes).unwrap();
-        let mut image = String::new(); action.write(&mut image,&raster(&bytes).unwrap()).unwrap();
+        let mut image = String::new(); assert!(action.write_inline(&mut image, &bytes, MAX_RESPONSE));
         let loaded = load(&request).unwrap();
         assert_eq!(loaded["missing"],false);
         assert_eq!(loaded["html"],format!("before{image}after"));
@@ -627,7 +719,8 @@ mod tests {
         let _cleanup = Cleanup(dir.clone());
         let source = "https://example.invalid/slots.png";
         let source_token = STANDARD.encode(source);
-        let bytes = b"\x89PNG\r\n\x1a\n";
+        let png = small_png();
+        let bytes = png.as_slice();
         cache::private_dir(&dir).unwrap();
         cache::write(&dir.join(format!("{:x}.img", Sha256::digest(&source_token))), bytes).unwrap();
         let first = PicturePresentation { align: None, link: Some("https://example.org/first"),
@@ -645,7 +738,7 @@ mod tests {
         let slots: Vec<_> = html.split_terminator('\n').collect();
         assert_eq!(slots.len(), 2);
         let mut embedded = String::new();
-        first.write(&mut embedded, &raster(bytes).unwrap()).unwrap();
+        assert!(first.write_inline(&mut embedded, bytes, MAX_RESPONSE));
         assert_eq!(slots[0], embedded);
         assert!(slots[0].starts_with("<a href=\"https://example.org/first\"><img"));
         assert!(slots[0].contains("alt=\"one&#13;&#10;two&#10;&quot;&lt;&gt;&amp;\""));
@@ -679,7 +772,7 @@ mod tests {
         let request = json!({"path":dir,"id":marker(src).unwrap()});
         assert_eq!(load(&request).unwrap()["html"], "");
         let path = dir.join(format!("{:x}.img", Sha256::digest(STANDARD.encode(src))));
-        cache::write(&path, b"\x89PNG\r\n\x1a\n").unwrap();
+        cache::write(&path, &small_png()).unwrap();
         assert!(load(&request).unwrap()["html"]
             .as_str()
             .unwrap()

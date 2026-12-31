@@ -5,6 +5,7 @@
 #include "mail_selection.hpp"
 #include "mail_changes.hpp"
 #include "warm_preview.hpp"
+#include "history_queue.hpp"
 #include <smallthingz/bettermail/list_presentation.hpp>
 #include <smallthingz/bettermail/desktop_widgets.hpp>
 #include <smallthingz/bettermail/folder_icon.hpp>
@@ -691,6 +692,40 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
     headerLayout->addWidget(messageBar);
     readerLayout->addWidget(header);
     readerLayout->addWidget(reader, 1);
+    // The loading surface never owns a message handle or enables reader actions.
+    auto loading = new QWidget;
+    loading->setObjectName("messageLoading");
+    auto loadingLayout = new QVBoxLayout(loading);
+    loadingLayout->setContentsMargins(unit, unit, unit, unit);
+    loadingLayout->setSpacing(unit / 2);
+    auto loadingLabel = [&](const char *name) {
+        auto label = new QLabel;
+        label->setObjectName(name);
+        label->setTextFormat(Qt::PlainText);
+        label->setWordWrap(true);
+        label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        loadingLayout->addWidget(label);
+        return label;
+    };
+    auto loadingBack = new QToolButton;
+    loadingBack->setDefaultAction(back);
+    loadingBack->setAutoRaise(true);
+    loadingLayout->addWidget(loadingBack, 0, Qt::AlignLeading);
+    auto loadingSubject = loadingLabel("loadingSubject");
+    auto subjectFont = loadingSubject->font();
+    subjectFont.setBold(true);
+    loadingSubject->setFont(subjectFont);
+    auto loadingSender = loadingLabel("loadingSender");
+    auto progress = new QProgressBar;
+    progress->setRange(0, 0);
+    progress->setTextVisible(false);
+    progress->setFixedHeight(4);
+    progress->setAccessibleName(QObject::tr("Loading message"));
+    loadingLayout->addWidget(progress);
+    auto loadingPreview = loadingLabel("loadingPreview");
+    loadingLayout->addStretch();
+    loading->hide();
+    readerLayout->addWidget(loading, 1);
     split->addWidget(readerPane);
     split->setChildrenCollapsible(false);
     split->setHandleWidth(4);
@@ -709,8 +744,21 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
             const bool checking = batchSelecting && view == (unifiedMode ? inboxRows : list);
             if (std::exchange(view->checking, checking) != checking) view->viewport()->update();
         }
-        header->setVisible(reading);
-        reader->setVisible(reading);
+        // In a single pane keep the list live until the body arrives. Dock
+        // below it so pending reads never move the row under the pointer.
+        const bool docked = compact && !reading;
+        if ((loading->parentWidget() == feed) != docked) {
+            const bool active = !loading->isHidden();
+            if (docked) layout->addWidget(loading);
+            else readerLayout->addWidget(loading, 1);
+            for (auto label : {loadingSubject, loadingSender, loadingPreview})
+                label->setWordWrap(!docked);
+            loadingLayout->setContentsMargins(unit, docked ? unit / 2 : unit, unit, docked ? unit / 2 : unit);
+            loading->setVisible(active);
+        }
+        loadingBack->setVisible(compact && reading);
+        header->setVisible(reading && loading->isHidden());
+        reader->setVisible(reading && loading->isHidden());
     };
     auto adjust = [&] {
         const bool narrow = window.width() < qMax(760, window.fontMetrics().averageCharWidth() * 95);
@@ -901,8 +949,31 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
             settings->back->click();
         });
     }
+    auto cancelPreview = [](QProcess *&slot) {
+        if (auto job = std::exchange(slot, nullptr)) {
+            job->disconnect();
+            if (job->state() == QProcess::NotRunning) job->deleteLater();
+            else {
+                QObject::connect(job, &QProcess::finished, job, &QObject::deleteLater);
+                job->kill();
+            }
+        }
+    };
     QProcess *imageJob = nullptr;
     bool imageLimitedOnly = false;
+    // A canceled read or pending move can clear the surface while the
+    // underlying mailbox still owns the same selected key and content.
+    bool readerMatchesState = false;
+    auto clearReader = [&] {
+        readerMatchesState = false;
+        // A cached preview may lead the foreground mailbox. Retire the
+        // previous document's image response before replacing its body.
+        cancelPreview(imageJob);
+        images->setVisible(false);
+        imageLimitedOnly = false;
+        reader->display({});
+        details->bind({}, {});
+    };
     auto loadImages = [&](bool enabled) {
         if (enabled && imageLimitedOnly) {
             notify(QObject::tr("Some images were omitted by display limits."), 3500);
@@ -913,12 +984,10 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
         images->setToolTip(QObject::tr("Load remote images for this message. Senders may see that you opened it."));
         const auto rich = state.value("rich").toString();
         images->setVisible(false);
-        if (imageJob) {
-            imageJob->kill();
-            imageJob = nullptr;
-        }
+        cancelPreview(imageJob);
         if (plainMode || !rich.contains("<!--bm-image:")) return;
         auto job = imageJob = new QProcess(&window);
+        job->setObjectName("messageImages");
         const auto dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
         const QJsonObject request{{"action", "images"}, {"id", rich},
                                   {"path", QDir(dir).filePath("images")}, {"enabled", enabled}};
@@ -1117,16 +1186,6 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
     QJsonObject previewOwner;
     QString previewKey;
     QProcess *previewJob = nullptr;
-    auto cancelPreview = [](QProcess *&slot) {
-        if (auto job = std::exchange(slot, nullptr)) {
-            job->disconnect();
-            if (job->state() == QProcess::NotRunning) job->deleteLater();
-            else {
-                QObject::connect(job, &QProcess::finished, job, &QObject::deleteLater);
-                job->kill();
-            }
-        }
-    };
     auto stopPreview = [&] { cancelPreview(previewJob); };
     auto leavePreview = [&] {
         stopPreview();
@@ -1289,12 +1348,15 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
             action();
         }
     });
+    MailHistoryQueue history;
     auto pending = [&](bool value) {
         // A cache-only snapshot never acquires or releases the foreground command.
         if (showingSnapshot) value = busy;
         if (value && !busy) localControls = MailSelection::captureLocalControls(operation == "renew" ? "refresh" : operation, state, mailboxEpoch);
         else if (!value) { localControls.reset(); refreshFlag.reset(); refreshFolder.reset(); }
         busy = value;
+        history.setPaused(busy || closing || !moves.isEmpty());
+        if (!busy) loading->hide();
         if (!value && !editor.isVisible() && !navigation.isEmpty() && resumeNavigation)
             QTimer::singleShot(0, &window, resumeNavigation);
         else if (!value && (!editor.isVisible() || editingLivePage()) && !syncingInbox && !previewKey.isEmpty() && resumePreview)
@@ -1398,6 +1460,14 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
         const auto text = row.value("preview").toString().simplified();
         return text == row.value("subject").toString().simplified() ? QString() : text;
     };
+    auto showLoading = [&](const QJsonObject &row) {
+        if (row.isEmpty()) return;
+        loadingSubject->setText(row.value("subject").toString().simplified().left(256));
+        loadingSender->setText(row.value("sender").toString().simplified().left(128));
+        loadingPreview->setText(snippet(row).left(512));
+        loading->show();
+        placeActions();
+    };
     auto labelMessage = [&](QListWidgetItem *item, const QLocale &locale, const QDate &today) {
         const auto mode = settings->dateMode();
         MailListPresentation::refresh(*item, settings->correspondentNames(), mode, true, locale, today);
@@ -1447,18 +1517,6 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
     auto writeRequest = [&](const QJsonObject &request) {
         core.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n');
     };
-    // One history page in flight. Its reply never owns a foreground action.
-    QQueue<QJsonObject> history;
-    QJsonObject downloading;
-    QTimer historyTimer;
-    historyTimer.setSingleShot(true);
-    auto queueHistory = [&](const QJsonObject &owner, int page) {
-        if (owner.isEmpty() || page < 1) return;
-        for (const auto &job : std::as_const(history))
-            if (job.value("id") == owner) return;
-        history.enqueue({{"action","backfill"},{"id",owner},{"page",page}});
-        if (!historyTimer.isActive()) historyTimer.start(60);
-    };
     // Backfill can finish after startup installed the cached page. Update only
     // missing text on the same owner, folder and stable message, never the reader.
     auto applyPreviews = [&](const QJsonObject &job, const QJsonObject &reply) {
@@ -1507,11 +1565,10 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
         static_cast<QAbstractItemView *>(view)->doItemsLayout();
         MailSelection::restoreScrollAnchor(*view, anchor, offset);
     };
-    QObject::connect(&historyTimer, &QTimer::timeout, &window, [&] {
-        if (history.isEmpty() || !downloading.isEmpty() || core.state() != QProcess::Running) return;
-        if (busy || closing || !moves.isEmpty()) { historyTimer.start(250); return; }
-        downloading = history.dequeue();
-        writeRequest(downloading);
+    QObject::connect(&history.delay, &QTimer::timeout, &window, [&] {
+        if (core.state() != QProcess::Running) return;
+        const auto job = history.take();
+        if (!job.isEmpty()) writeRequest(job);
     });
     QTimer syncTimer;
     syncTimer.setSingleShot(true);
@@ -1617,7 +1674,9 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
                 ? QJsonObject{{"inbox", true}} : folderSource(id.toObject());
         }
         if (command == "read") {
-            request["key"] = state.value("rows").toArray().at(id.toInt()).toObject().value("key");
+            const auto row = state.value("rows").toArray().at(id.toInt()).toObject();
+            request["key"] = row.value("key");
+            showLoading(row);
 
         }
         if (state.value("cached").toBool() &&
@@ -1808,8 +1867,7 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
             inboxRows->cancelPreview();
             if (reading) back->trigger();
             state = {};
-            reader->display({});
-            details->bind({}, {});
+            clearReader();
             awaitingDraftOwner = owner;
         }
         awaitingOwner = command;
@@ -1867,6 +1925,7 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
         if (plainMode) {
             plainMode = false;
             reader->display(state);
+            readerMatchesState = true;
             loadImages(false); // Only already cached remote resources, no network.
             pending(false);
             return;
@@ -2013,6 +2072,7 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
                 view->setCurrentItem(item, QItemSelectionModel::NoUpdate);
                 details->bind(state, accountAddress);
                 reader->display(state);
+                readerMatchesState = true;
                 reading = true;
                 break;
             }
@@ -2165,8 +2225,7 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
         if (previewRemoved || (previewKey.isEmpty() && removed(activeRow().value("key")))) {
             leavePreview();
             reading = false;
-            reader->display({});
-            details->bind({}, {});
+            clearReader();
         }
         if (batchSelecting) endSelection();
         if (cursor >= 0 && view->item(cursor)->isHidden()) {
@@ -2532,11 +2591,9 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
                 rail->setCurrentIndex(folders->model()->index(i, 0));
             }
         }
-        loadImages(false);
         list->clear();
         inboxRows->clear();
-        reader->display({});
-        details->bind({}, {});
+        clearReader();
         filter->clear();
         adjust();
         if (!inFlight && !editor.isVisible()) {
@@ -2608,7 +2665,9 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
                     }
                 } else if (view.value("selected").toInt(-1) == id && rows.at(id).toObject().value("key") == key) {
                     if (!matchesCursor(owner, key) || previewOwner != owner || previewKey != key) return;
+                    loading->hide();
                     details->bind(view, owner.value("user").toString());
+                    readerMatchesState = false;
                     reader->display(view);
                     reading = true;
                     adjust();
@@ -2647,8 +2706,7 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
             offlineRead = {};
         }
         // Never show a previous row's body underneath the new selection.
-        reader->display({});
-        details->bind({}, {});
+        clearReader();
         pending(busy);
         // Maildir has no remote cache. The foreground worker will read the latest cursor.
         if (!localMail()) readCached(owner, key, source);
@@ -2659,10 +2717,12 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
         if (busy || editor.isVisible()) {
             const auto owner = accountAt(item->data(Qt::UserRole).toInt());
             replaceRead(owner, key, folderSource(owner));
+            if (busy) showLoading(static_cast<MailPageOrder::Item *>(item)->row);
             return;
         }
         inboxKey = key;
         openInbox(item->data(Qt::UserRole).toInt());
+        if (busy) showLoading(static_cast<MailPageOrder::Item *>(item)->row);
     };
     QObject::connect(inboxRows, &QListWidget::itemClicked, openUnifiedMessage);
     QObject::connect(inboxRows, &QListWidget::itemActivated, openUnifiedMessage);
@@ -2909,9 +2969,10 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
         const auto selected = MailSelection::rowForItem(*list, state, item);
         if (selected.size() != 1 || selected.first().value("key").toString() != item->data(MailSelection::StableKeyRole).toString()) return;
         if (busy || (editor.isVisible() && !editingLivePage())) {
-            if (!localMail() || operation == "read" || operation == "replace-read" ||
+            if (!localMail() || operation == "read" || operation == "renew" || operation == "replace-read" ||
                 (editor.isVisible() && !editingLivePage())) {
                 replaceRead(state.value("draftOwner").toObject(), selected.first().value("key").toString(), accountSource());
+                if (busy) showLoading(selected.first());
             } else if (background()) {
                 refreshRead = MailSelection::RefreshReadReceipt{state, selected.first().value("key").toString(), mailboxEpoch};
             }
@@ -2931,6 +2992,20 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
         sender.reset();
         pending(busy);
     });
+    // Paint the local envelope on the next event loop turn. Keep network
+    // dispatch debounced, and never let a cancelled timer retain a shell.
+    auto scheduledShell = [&](QListWidgetItem *item) {
+        if (busy) return;
+        if (!item) {
+            if (!loading->isHidden()) {
+                loading->hide();
+                placeActions();
+            }
+            return;
+        }
+        showLoading(static_cast<MailPageOrder::Item *>(item)->row);
+    };
+    list->onScheduled = inboxRows->onScheduled = scheduledShell;
     list->onPreview = read;
     inboxRows->onPreview = openUnifiedMessage;
     reader->navigate = [&](int step) {
@@ -3003,10 +3078,8 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
                 continue;
             }
             if (result.value("history").toBool()) {
-                const auto job = std::exchange(downloading, QJsonObject{});
+                const auto job = history.complete(result.value("next").toInt());
                 applyPreviews(job, result);
-                queueHistory(job.value("id").toObject(), result.value("next").toInt());
-                if (!history.isEmpty()) historyTimer.start(60);
                 continue;
             }
             const auto reply = local ? MailPreview::Reply{MailPreview::ReplyKind::Foreground, "cache"}
@@ -3242,7 +3315,7 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
                 result.value("newer").toBool() || result.value("largePending").toBool();
             if ((connected || refreshAccount >= 0 || result.value("warmed").toBool()) &&
                 result.value("live").toBool() && (result.value("older").toBool() || fromStart))
-                queueHistory(result.value("draftOwner").toObject(), fromStart ? 1 : 2);
+                history.request(result.value("draftOwner").toObject(), fromStart ? 1 : 2);
             if (!imported && !credential.isEmpty() && (result.value("live").toBool() || responseOperation == "submit")) {
                 auto enqueue = [&, generation = accountGeneration,
                     owner = syncSettings.value(syncOwnerKey).toString(),
@@ -3458,8 +3531,7 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
                 for (int i = 0; i < folders->count(); ++i) rail->setRowHidden(i, false);
                 folders->setCurrentIndex(activeFolder);
                 rail->setCurrentIndex(folders->model()->index(activeFolder, 0));
-                reader->display({});
-                details->bind({}, {});
+                clearReader();
                 QSignalBlocker rebuilding(inboxRows);
                 QListWidgetItem *restored = nullptr;
                 QListWidgetItem *restoredTop = nullptr;
@@ -3503,7 +3575,7 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
                     if (id == cursor) restored = item;
                     if (checks.remove(id)) item->setSelected(true);
                 }
-                for (int account : missingSnippets) queueHistory(accountAt(account), 1);
+                for (int account : missingSnippets) history.request(accountAt(account), 1);
                 MailPageOrder::apply(*inboxRows, settings->pageOrder());
                 const auto restoredAnchor = restoredTop ?
                     MailSelection::ScrollAnchor{inboxRows->row(restoredTop), top.second, anchor.top} : MailSelection::ScrollAnchor{};
@@ -3614,11 +3686,9 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
                 formatReceipt.reset();
                 plainMode = false;
                 state = result;
-                loadImages(false);
                 list->clear();
                 folders->clear();
-                reader->display({});
-                details->bind({}, {});
+                clearReader();
                 reading = false;
                 unifiedMode = false;
                 if (pages->currentWidget() != settings) pages->setCurrentWidget(welcome);
@@ -4075,15 +4145,14 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
                     break;
                 }
             }
-            const bool sameMessage = !switched && messageKey(state) == messageKey(result) &&
-                state.value("folder") == result.value("folder") &&
+            const bool sameMailbox = !switched && MailSelection::sameScope(state, result);
+            const bool sameMessage = readerMatchesState && sameMailbox && messageKey(state) == messageKey(result) &&
                 state.value("body") == result.value("body") &&
                 state.value("rich") == result.value("rich") &&
                 (explicitRefresh || !plainMode || state.value("original").toObject().value("id") == result.value("original").toObject().value("id"));
             if (!sameMessage) plainMode = false;
             const bool rebuildFolders = !unifiedMode && (switched || responseOperation == "cache" ||
                 state.value("folders") != result.value("folders"));
-            const bool sameMailbox = !switched && MailSelection::sameScope(state, result);
             if (!sameMailbox) ++mailboxEpoch;
             const bool preserveSelection = !unifiedMode && sameMailbox;
 
@@ -4211,8 +4280,12 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
                 list->verticalScrollBar()->setValue(feedOffset);
             }
             if (!sameMessage) {
-                reader->display(removed(messageKey(state)) ? QJsonObject{} : state);
-                loadImages(false);
+                if (removed(messageKey(state))) clearReader();
+                else {
+                    reader->display(state);
+                    readerMatchesState = true;
+                    loadImages(false);
+                }
             }
             adjust();
             if (compact && reading && responseOperation == "read") reader->setFocus();
@@ -4264,11 +4337,9 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
     auto stopped = [&](const QString &message) {
         cancelPreview(pageJob);
         warmPreview.stop();
-        historyTimer.stop();
         refreshTargets.clear();
         refreshAccount = -1;
         history.clear();
-        downloading = {};
         afterMoves.reset();
         closing = false;
         undoTime.stop();
@@ -4406,6 +4477,8 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
             job->waitForFinished(500);
         }
     }
+    list->onScheduled = {};
+    inboxRows->onScheduled = {};
     window.deferClose = {};
     settings->onPageOrder = {};
     settings->onListChange = {};
@@ -4415,10 +4488,7 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
     reader->onPrintReadinessChanged = {};
     printRefresh = {};
     QObject::disconnect(widthConnection);
-    if (imageJob) {
-        imageJob->disconnect();
-        imageJob->kill();
-    }
+    cancelPreview(imageJob);
     core.disconnect();
     core.closeWriteChannel();
     if (!core.waitForFinished(1000)) core.kill();

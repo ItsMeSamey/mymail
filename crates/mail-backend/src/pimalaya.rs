@@ -573,13 +573,31 @@ pub mod live {
         }
     }
 
-    fn remote_page(imap: &mut ImapClientStd, folder: &str, page: u32, known: Option<KnownPage<'_>>)
-        -> Result<(u32, u32, Option<u32>, Option<HistoryRevision>, Vec<Envelope>), &'static str> {
+    // An unchanged result is meaningful only for the exact visible window
+    // on this connection. Always SELECT, including on an explicit refresh.
+    fn remote_page(imap: &mut ImapClientStd, folder: &str, page: u32, known: Option<KnownPage<'_>>,
+        previous: Option<HistoryRevision>) -> Result<Option<(SelectedHistory, Vec<Envelope>)>, &'static str> {
+        let selected = select_revision(imap, folder)?;
+        if let (Some(old), Some(revision)) = (&known, selected.3) {
+            let skip = page.saturating_sub(1).saturating_mul(PAGE);
+            let expected = revision.total.saturating_sub(skip).min(PAGE);
+            if previous == Some(revision) && old.epoch == revision.epoch &&
+                old.total == u64::from(revision.total) && old.next == revision.next &&
+                (page == 1 || expected > 0) && old.rows.len() == expected as usize {
+                return Ok(None);
+            }
+        }
+        let rows = selected_rows(imap, selected, page, known)?;
+        Ok(Some((selected, rows)))
+    }
+
+    fn selected_rows(imap: &mut ImapClientStd, selected: SelectedHistory, page: u32, known: Option<KnownPage<'_>>)
+        -> Result<Vec<Envelope>, &'static str> {
         use io_email::envelope::imap::diff::{envelope_from_items,new_message_item_names};
         use io_imap::types::fetch::{MacroOrMessageDataItemNames as Names, MessageDataItem as Item, MessageDataItemName as Name};
-        let (epoch,exists,next,revision)=select_revision(imap,folder)?;
+        let (epoch,exists,next,_) = selected;
         let skip=page.max(1).saturating_sub(1).saturating_mul(PAGE);
-        if skip>=exists{return Ok((epoch,exists,next,revision,Vec::new()));}
+        if skip>=exists{return Ok(Vec::new());}
         let end=exists-skip;
         let start=end.saturating_sub(PAGE-1).max(1);
         let window=format!("{start}:{end}");
@@ -622,7 +640,7 @@ pub mod live {
         }
         if rows.len() != (end - start + 1) as usize { return Err("Mailbox changed. Refresh the mailbox."); }
         rows.sort_by_key(|row| core::cmp::Reverse(row.id.parse::<u32>().unwrap()));
-        Ok((epoch,exists,next,revision,rows))
+        Ok(rows)
     }
 
     #[cfg(test)]
@@ -673,15 +691,15 @@ pub mod live {
             let commands=Arc::new(Mutex::new(Vec::new()));
             let stream=Script{input:VecDeque::new(),pending:Vec::new(),epoch,uid_case,commands:commands.clone()};
             let mut imap=ImapClientStd::new(stream);
-            let result=remote_page(&mut imap,"INBOX",1,None);
+            let result=remote_page(&mut imap,"INBOX",1,None,None);
             let commands=commands.lock().unwrap();
             assert_eq!(commands.len(),if epoch.is_some(){2}else{1});
             assert!(commands[0].starts_with("SELECT "));
             if epoch.is_some(){assert!(commands[1].starts_with("FETCH ")&&commands[1].contains("UID")&&commands[1].contains("RFC822.SIZE"));}
             result
         };
-        let (first,_,_,_,old)=run(Some(11),0).unwrap();
-        let (second,_,_,_,new)=run(Some(22),0).unwrap();
+        let ((first,_,_,_),old)=run(Some(11),0).unwrap().unwrap();
+        let ((second,_,_,_),new)=run(Some(22),0).unwrap().unwrap();
         assert_eq!(old[0].id,"7");assert_eq!(new[0].id,"7");
         assert_eq!(stable_key(false,Some(first),&old[0].id).as_deref(),Some("imap:11:7"));
         assert_eq!(stable_key(false,Some(second),&new[0].id).as_deref(),Some("imap:22:7"));
@@ -961,7 +979,17 @@ pub mod live {
                 self.imap_selection_valid=false;
                 self.history_offline = false;
                 imap.auto_select=true;
-                let (epoch,total,next,revision,rows)=remote_page(imap,&target.id,page,known)?;
+                let previous = self.history_revision.filter(|_| refreshing && self.pending_seen.is_none());
+                let Some(((epoch,total,next,revision),rows)) = remote_page(imap, &target.id, page, known, previous)? else {
+                    // Keep the live rows and previews. As with a fetched page,
+                    // retire transient originals lacking a durable Message-ID.
+                    imap.auto_select = false;
+                    self.imap_selection_valid = true;
+                    self.cache.retain(|entry| entry.identified &&
+                        (entry.folder != folder || entry.uid_validity == self.uid_validity));
+                    self.disk_only = None;
+                    return Ok(());
+                };
                 self.history_revision=revision;
                 self.uid_next = next;
                 self.history_changed = false;
@@ -1004,7 +1032,9 @@ pub mod live {
 
         // A background step borrows the same selected mailbox. Keep the reader,
         // pending Seen, and visible previews independent of the history window.
-        pub fn history_page<T>(&mut self, page: u32, visit: impl FnOnce(&mut Self) -> T) -> Result<T, &'static str> {
+        pub fn history_page<T>(&mut self, page: u32,
+            completed: impl FnOnce(HistoryRevision) -> Option<T>,
+            visit: impl FnOnce(&mut Self) -> T) -> Result<T, &'static str> {
             self.require_selection()?;
             let known = self.known_window(self.folder, page).map(|(epoch, total, next)|
                 KnownPage { epoch, total, next, rows: &self.rows });
@@ -1013,17 +1043,29 @@ pub mod live {
             // The previous view remains eligible for local reads only. A
             // failed SELECT must never authorize UID FETCH or STORE.
             self.history_offline = true;
-            let (epoch, total, next, revision, rows) = remote_page(imap, &self.folders[self.folder].id, page, known)?;
+            let selected = select_revision(imap, &self.folders[self.folder].id)?;
+            let (epoch, total, next, revision) = selected;
+            if self.uid_validity != Some(epoch) {
+                self.history_offline = false;
+                return Err("Mailbox changed. Refresh the mailbox.");
+            }
+            // A completed history probe already selected this mailbox. Fetch
+            // changes on that selection, never repeating SELECT for page one.
+            self.history_changed |= self.folders[self.folder].total != Some(total.into())
+                || self.uid_next != next || self.history_revision != revision;
+            if let Some(reply) = revision.and_then(completed) {
+                self.history_offline = false;
+                self.imap_selection_valid = true;
+                return Ok(reply);
+            }
+            let rows = selected_rows(imap, selected, page, known)?;
             self.history_offline = false;
-            if self.uid_validity != Some(epoch) { return Err("Mailbox changed. Refresh the mailbox."); }
             self.imap_selection_valid = true;
             let visible = std::mem::replace(&mut self.rows, rows);
             let number = std::mem::replace(&mut self.page, page);
             let count = self.folders[self.folder].total.replace(total.into());
             let uid_next = std::mem::replace(&mut self.uid_next, next);
             let old_revision = std::mem::replace(&mut self.history_revision, revision);
-            // Old interactive rows must not overwrite a newer history snapshot.
-            self.history_changed |= count != Some(total.into()) || uid_next != next || old_revision != revision;
             let previews = std::mem::take(&mut self.previews);
             let pending = self.pending_seen.take();
             let original = self.disk_only.take();

@@ -320,8 +320,10 @@ pub(crate) fn route(
         Ok(json!({"id":id,"key":key,"mid":row.message_id,"bytes":row.size,"thread":account.thread(id),"preview":account.preview(id),"sender":sender,"address":row.from.first().map(|a|&a.email),"subject":row.subject,"date":row.date.as_ref().map(|d|d.timestamp_millis()),
             "star":row.flags.iter().any(|f|f.is_flagged()),"read":account.pending(id) || row.flags.iter().any(|f|f.is_seen())}))
     }).collect::<Result<Vec<_>,&'static str>>()?;
-    let mut view = json!({"live":true,"trash":account.trash().is_some(),"files":[],"reply":false,"replyFields":null,"folders":folders,"rows":rows,"folder":account.folder,"selected":selected,
+    let mut view = json!({"live":true,"trash":account.trash().is_some(),"files":[],"reply":false,"replyFields":null,"folder":account.folder,"selected":selected,
         "body":"","rich":null,"number":account.page,"accountCounts":{"scope":"inbox-and-declared-starred","unread":counts.unread,"starred":counts.starred,"observedAtMillis":counts.observed_millis},"older":account.older(),"newer":account.newer(),"status":if rows.is_empty() {"No messages"} else {status}});
+    view["folders"] = Value::Array(folders);
+    view["rows"] = Value::Array(rows);
     if let Some(epoch)=account.uid_validity(){view["uidValidity"]=json!(epoch);}
     if cache.large_pending(account) { view["largePending"] = json!(true); }
     if let Some(letter) = opened {

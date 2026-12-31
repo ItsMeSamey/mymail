@@ -191,12 +191,12 @@ fn cached_reader_flag_resume_retains_only_the_exact_native_original(){
     let mut online=live::open(mail.to_str().unwrap()).unwrap();
     let flag=json!({"action":"star","folder":cached["folder"],"key":key,"enabled":true});
     online.rows.reverse();
-    let admitted=client.cache.resume(&owner,&mut online,flag).unwrap();
+    let admitted=client.cache.resume(&owner,&mut online,flag,false).unwrap();
     assert_eq!(online.row_key(admitted["id"].as_u64().unwrap() as usize).unwrap(), key);
     let removed = online.rows.pop().unwrap();
     let selection = json!({"action":"batch","folder":cached["folder"],"path":"trash",
         "id":[online.rows[0].id, removed.id]});
-    let stale = client.cache.resume(&owner, &mut online, selection).unwrap();
+    let stale = client.cache.resume(&owner, &mut online, selection, false).unwrap();
     assert_eq!(stale, json!({"action":"resume","stale":true}));
     online.rows.push(removed);
     let receipt=live::route(&mut client.files,&client.cache,&mut online,"star",&admitted).unwrap();
@@ -637,15 +637,14 @@ impl Client {
                 Some(self.idle.remove(&id).ok_or("Connection closed. Refresh the inbox.")?.1)
             } else { None };
             let existing = connected.is_some();
-            let mut account = if let Some(mut connected) = connected {
-                connected.refresh()?;
+            let mut account = if let Some(connected) = connected {
                 connected
             } else if let Some(auth) = signed.as_mut() {
                 live::login(auth.imap, &auth.user.clone(), auth.access()?, true)?
             } else {
                 live::connect(record)?
             };
-            let mut next = cache.resume(record, &mut account, request["changes"].clone())?;
+            let mut next = cache.resume(record, &mut account, request["changes"].clone(), existing)?;
             next["accountCounts"] = request["accountCounts"].clone();
             let mut view = live::route(
                 files,

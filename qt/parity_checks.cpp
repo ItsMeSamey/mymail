@@ -263,6 +263,34 @@ static int refreshFolderWidgetChecks() {
     return 0;
 }
 
+static int failedBatchRanges() {
+    QListWidget list;
+    list.setSelectionMode(QAbstractItemView::ExtendedSelection);
+    QJsonArray rows, keys;
+    for (int i = 0; i < 512; ++i) {
+        const auto key = QString("imap:8:%1").arg(i + 1);
+        rows.append(QJsonObject{{"id", i}, {"key", key}});
+        if (i % 5) keys.append(key);
+        auto *item = new QListWidgetItem(key, &list);
+        item->setData(Qt::UserRole, i);
+        item->setData(MailSelection::StableKeyRole, key);
+    }
+    const QJsonObject page{{"rows", rows}, {"owner", QJsonArray{"fixture", "one"}},
+        {"folder", 0}, {"folders", QJsonArray{QJsonObject{{"id", 0}, {"key", "INBOX"}}}}};
+    list.item(12)->setHidden(true);
+    list.item(23)->setData(MailSelection::StableKeyRole, "stale");
+    list.setCurrentRow(0, QItemSelectionModel::NoUpdate);
+    QSignalSpy changes(list.selectionModel(), &QItemSelectionModel::selectionChanged);
+    MailSelection::restoreFailedBatch(list, page, page, keys, 7, 7);
+    if (changes.count() != 1 || list.currentRow() != 0) return 19;
+    for (int i = 0; i < list.count(); ++i)
+        if (list.item(i)->isSelected() != (i % 5 != 0 && i != 12 && i != 23)) return 19;
+    MailSelection::restoreFailedBatch(list, page, page, keys, 7, 8);
+    if (!list.selectedItems().isEmpty()) return 19;
+    std::puts("FAILED_BATCH_RANGES PASS");
+    return 0;
+}
+
 int main(int argc, char **argv) {
     const bool refreshOnly = argc == 2 && QByteArray(argv[1]) == "--refresh-navigation-only";
     if (const int rc = refreshNavigationChecks()) return rc;
@@ -279,6 +307,7 @@ int main(int argc, char **argv) {
     QApplication app(argc, argv);
     if (const int rc = refreshVisibilityChecks()) return rc;
     if (const int rc = refreshFolderWidgetChecks()) return rc;
+    if (const int rc = failedBatchRanges()) return rc;
     if (refreshOnly) return 0;
     app.setOrganizationName("SmallThingz");
     app.setApplicationName("BetterMail");

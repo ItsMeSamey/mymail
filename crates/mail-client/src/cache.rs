@@ -203,7 +203,7 @@ fn save_body(path: &Path, raw: &[u8], advertised: u64) -> io::Result<()> {
 fn complete_file(path: &Path, size: u64) -> bool {
     path.symlink_metadata().is_ok_and(|m| m.is_file() && valid_length(path, size, m.len()))
 }
-fn read_limited(path: &Path, limit: usize) -> Option<Vec<u8>> {
+pub(crate) fn read_limited(path: &Path, limit: usize) -> Option<Vec<u8>> {
     let meta = path.symlink_metadata().ok()?;
     if !meta.is_file() || meta.len() > limit as u64 {
         return None;
@@ -316,16 +316,12 @@ fn folder_state(dir: &Path, folder: &str) -> PathBuf {
 // Never join windows across a deletion, delivery, or UIDVALIDITY change.
 // Legacy pages have neither a state file nor a revision.
 fn stored_page(dir: &Path, owner: &Value, folder: &str, number: u32) -> Option<Value> {
-    let revision=json_file(&folder_state(dir,folder));
-    stored_page_for_revision(dir,owner,folder,number,revision.as_ref())
-}
-
-fn stored_page_for_revision(dir:&Path,owner:&Value,folder:&str,number:u32,revision:Option<&Value>)->Option<Value>{
+    let revision = json_file(&folder_state(dir, folder));
     let page = json_file(&page_file(dir, folder, number))?;
     let old = page["folder"].as_u64()? as usize;
     if page["owner"] != *owner || page["number"] != number ||
         page["folders"][old]["key"] != folder || !page["rows"].is_array() ||
-        page.get("revision") != revision {
+        page.get("revision") != revision.as_ref() {
         return None;
     }
     Some(page)
@@ -356,27 +352,46 @@ fn parse_history_revision(value: &Value) -> Option<HistoryRevision> {
 // deletion, an incomplete original, a missing page or a different revision.
 // Each stored page is bounded to the existing 50-row window.
 fn complete_history_cache(dir: &Path, owner: &Value, folder: &str, revision: HistoryRevision) -> bool {
-    let expected=history_revision_json(revision);
-    let base=base_history_revision_json(revision);
-    let state=folder_state(dir,folder);
-    if json_file(&state).as_ref()!=Some(&base)||pending_transfer(dir,folder).exists(){return false;}
-    let mut previous=revision.next;
-    let prefix=format!("imap:{}:",revision.epoch);
-    let mut count=0u32;
+    // Ignore display fields, previews and folder annotations. Revalidating a
+    // receipt needs only the selected folder and immutable original identities.
+    #[derive(serde::Deserialize)]
+    struct Row { key: String, bytes: u64, mid: Value, doc: String }
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Page {
+        owner: Value, folder: usize, folders: Vec<Value>, number: u32,
+        uid_validity: u32, revision: Value, history_revision: Value, rows: Vec<Row>,
+    }
+    let expected = history_revision_json(revision);
+    let base = base_history_revision_json(revision);
+    let state = folder_state(dir, folder);
+    if json_file(&state).as_ref() != Some(&base) || pending_transfer(dir, folder).exists() { return false; }
+    let mut previous = revision.next;
+    let prefix = format!("imap:{}:", revision.epoch);
+    let mut count = 0u32;
     for number in 1..=revision.pages() {
-        let Some(page)=stored_page_for_revision(dir,owner,folder,number,Some(&base)) else {return false};
-        if page["uidValidity"]!=revision.epoch||page["historyRevision"]!=expected{return false;}
-        let Some(rows)=page["rows"].as_array() else{return false};
-        if rows.len()!=revision.total.saturating_sub(count).min(50) as usize{return false;}
-        for row in rows {
-            let Some(uid)=row["key"].as_str().and_then(|s|s.strip_prefix(&prefix))
-                .and_then(|s|s.parse::<u32>().ok()).filter(|v|*v>0&&*v<previous) else{return false};
-            let Some(size)=row["bytes"].as_u64() else{return false};
-            let mid=row["mid"].as_str().map(str::to_owned);
-            let doc=document_key(owner,folder,&uid.to_string(),&mid,size,Some(revision.epoch));
-            if row["doc"]!=doc|| (size>0&&!complete_file(&dir.join(doc),size)){return false;}
-            previous=uid;
-            count+=1;
+        let Some(bytes) = read(&page_file(dir, folder, number)) else { return false };
+        if bytes.first() != Some(&b'{') { return false; }
+        let Ok(page) = serde_json::from_slice::<Page>(&bytes) else { return false };
+        if page.owner != *owner || page.number != number || page.revision != base ||
+            page.folders.get(page.folder).is_none_or(|f| f["key"] != folder) ||
+            page.uid_validity != revision.epoch || page.history_revision != expected ||
+            page.rows.len() != revision.total.saturating_sub(count).min(50) as usize {
+            return false;
+        }
+        for row in page.rows {
+            let Some(id) = row.key.strip_prefix(&prefix) else { return false };
+            let Some(uid) = id.parse::<u32>().ok().filter(|v| *v > 0 && *v < previous) else { return false };
+            if id.starts_with('0') || id.starts_with('+') { return false; }
+            let mid = match row.mid {
+                Value::String(id) => Some(id),
+                Value::Null => None,
+                _ => return false,
+            };
+            let doc = document_key(owner, folder, id, &mid, row.bytes, Some(revision.epoch));
+            if row.doc != doc || (row.bytes > 0 && !complete_file(&dir.join(doc), row.bytes)) { return false; }
+            previous = uid;
+            count += 1;
         }
     }
     count==revision.total && json_file(&state).as_ref()==Some(&base) &&
@@ -402,7 +417,25 @@ pub(super) fn peek(request: &Value) -> Result<Value, &'static str> {
         #[cfg(unix)]
         if directory_needs_mode_repair(&meta, effective_uid()).unwrap_or(true) { return Err(MISS); }
     }
-    let page = snapshot(&dir, &owner, request).ok_or(MISS)?;
+    // Confirm folder membership without materializing a second page of messages
+    // or deriving unified folder labels. Swipe never falls back to another page.
+    #[derive(serde::Deserialize)]
+    struct Directory {
+        owner: Value,
+        folders: Vec<Value>,
+        #[serde(rename = "rows")]
+        _rows: Vec<serde::de::IgnoredAny>,
+    }
+    let number = request["number"].as_u64().and_then(|n| u32::try_from(n).ok())
+        .filter(|n| *n > 0).ok_or(STALE)?;
+    {
+        let latest: Directory = serde_json::from_slice(&read(&dir.join("page")).ok_or(MISS)?)
+            .map_err(|_| MISS)?;
+        if latest.owner != owner || !latest.folders.iter().any(|f| f["key"] == folder) {
+            return Err(MISS);
+        }
+    }
+    let page = stored_page(&dir, &owner, folder, number).ok_or(MISS)?;
     let epoch = page["uidValidity"].as_u64().and_then(|v| u32::try_from(v).ok()).ok_or(STALE)?;
     if epoch == 0 || page["revision"][0] != epoch || page["number"] != request["number"] ||
         pending_transfer(&dir, folder).exists() {
@@ -417,10 +450,11 @@ pub(super) fn peek(request: &Value) -> Result<Value, &'static str> {
     if rows.next().is_some() || row["doc"] != document_key(&owner, folder, uid, &mid, bytes, Some(epoch)) {
         return Err(STALE);
     }
-    let read = json!({"folder":page["folder"],"key":request["key"]});
-    let cache = Cache { dir: Some(dir.clone()), ..Cache::default() };
-    let (_, letter, _) = cache.read_page(&page, &read)?;
-    if json_file(&folder_state(&dir, folder)).as_ref() != page.get("revision") { return Err(STALE); }
+    let (letter, _) = Cache::read_original(&dir, row, true)?;
+    if pending_transfer(&dir, folder).exists() ||
+        json_file(&folder_state(&dir, folder)).as_ref() != page.get("revision") {
+        return Err(STALE);
+    }
     Ok(json!({"owner":{"host":owner[0],"user":owner[1]},"folderKey":folder,"key":row["key"],
         "number":page["number"],"body":letter.text.chars().take(16384).collect::<String>()}))
 }
@@ -738,14 +772,26 @@ impl Cache {
             if old["owner"] != self.id || old["uidValidity"] != epoch ||
                 old["folders"][old["folder"].as_u64().unwrap_or(u64::MAX) as usize]["key"] != *folder { continue; }
             let Some(saved) = old["rows"].as_array() else { continue };
-            for (row, envelope) in rows.iter_mut().zip(&account.rows) {
+            // Index only usable previews. Preserve first-match precedence, including
+            // the document check below, if a damaged snapshot repeats an envelope.
+            let mut previews_by_key = std::collections::HashMap::new();
+            for prior in saved {
+                let (Some(key), Some(size), Some(Value::Null | Value::String(_))) =
+                    (prior["key"].as_str(), prior["bytes"].as_u64(), prior.get("mid")) else { continue };
+                if previews::missing(prior) { continue; }
+                let mid = prior["mid"].as_str().filter(|s| !s.is_empty());
+                previews_by_key.entry((key, size, mid)).or_insert(prior);
+            }
+            for (i, (row, envelope)) in rows.iter_mut().zip(&account.rows).enumerate() {
                 if !previews::missing(row) { continue; }
-                if let Some(previous) = saved.iter().find(|r| r["key"] == row["key"] &&
-                    same_envelope(r, envelope.size, envelope.message_id.as_deref()) && !previews::missing(r)) {
+                let Some(key) = row["key"].as_str() else { continue };
+                let mid = envelope.message_id.as_deref().filter(|s| !s.is_empty());
+                if let Some(previous) = previews_by_key.get(&(key, envelope.size, mid)) {
+                    if account.row_key(i).as_deref() != Some(key) { continue; }
                     let doc = document_key(&self.id, folder, &envelope.id, &envelope.message_id, envelope.size, Some(epoch));
                     if previous["doc"] != doc { continue; }
                     if let Some(text) = previous["preview"].as_str() {
-                        row["preview"] = json!(text.chars().take(181).collect::<String>());
+                        row["preview"] = Value::String(text.chars().take(181).collect());
                     }
                 }
             }
@@ -799,29 +845,34 @@ impl Cache {
         let (Some(dir), Some(_)) = (self.dir.clone(), account.uid_validity()) else { return Ok(json!({"next":null})); };
         let folder=account.folders[account.folder].id.clone();
         let receipt=history_receipt(&dir,&folder);
-        if page==1 {
-            if let Some(revision)=json_file(&receipt).as_ref().and_then(parse_history_revision) {
-                if complete_history_cache(&dir,&self.id,&folder,revision) &&
-                    account.probe_history_revision()?==Some(revision) {
-                    // Preserve the original page-one preview patch contract
-                    // using only the just-validated immutable cached rows.
-                    if let Some(first)=stored_page(&dir,&self.id,&folder,1)
-                        .filter(|p|p["historyRevision"]==history_revision_json(revision)) {
-                        let patches:Vec<_>=first["rows"].as_array().into_iter().flatten()
-                            .filter(|row|!previews::missing(row)).map(|row|
-                                json!({"key":row["key"],"preview":row["preview"],
-                                    "mid":row["mid"],"size":row["bytes"]})).collect();
-                        self.history_scan=None;
-                        self.partial=None;
-                        return Ok(json!({"next":null,"previewFolder":folder,"previewRows":patches}));
-                    }
-                }
-            }
-        }
+        // Android and desktop can start history at page two after warming
+        // page one. The final full validation still requires that first
+        // page and its originals to match the same server revision.
+        let warmed = page == 2 && account.page == 1 && self.history_scan.is_none()
+            && account.selected_history_revision().is_some();
+        let completed = if page == 1 || warmed {
+            json_file(&receipt).as_ref().and_then(parse_history_revision)
+                .filter(|&r| !warmed || account.selected_history_revision() == Some(r))
+                .filter(|&r| complete_history_cache(&dir, &self.id, &folder, r))
+                .map(|revision| (revision, self.id.clone()))
+        } else { None };
         let state = folder_state(&dir, &folder);
         let before = read(&state);
         let mut observed=None;
-        let result = account.history_page(page, |history| {
+        let result = account.history_page(page, |revision| {
+            let (expected, owner) = completed?;
+            if expected != revision || pending_transfer(&dir, &folder).exists() { return None; }
+            // Reopen page one after SELECT so a concurrent cache refresh
+            // cannot supply patches belonging to a different revision.
+            let first = stored_page(&dir, &owner, &folder, 1)?;
+            if first["historyRevision"] != history_revision_json(revision) { return None; }
+            if warmed { return Some(Ok(json!({"next":null}))); }
+            let patches: Vec<_> = first["rows"].as_array()?.iter()
+                .filter(|row| !previews::missing(row)).map(|row|
+                    json!({"key":row["key"],"preview":row["preview"],
+                        "mid":row["mid"],"size":row["bytes"]})).collect();
+            Some(Ok(json!({"next":null,"previewFolder":folder,"previewRows":patches})))
+        }, |history| {
             observed=history.selected_history_revision();
             if page > 1 && history.rows.is_empty() { return Ok(json!({"next":null})); }
             let more = match self.download(history, true)? {
@@ -859,8 +910,8 @@ impl Cache {
         }).and_then(|r| r);
         if !result.as_ref().is_ok_and(|r| r["next"] == page) { self.partial = None; }
         if let (Ok(reply),Some(revision))=(&result,observed) {
-            if page==1 {
-                self.history_scan=Some(HistoryScan{folder:folder.clone(),revision,next:1});
+            if page == 1 || (warmed && account.selected_history_revision() == Some(revision)) {
+                self.history_scan = Some(HistoryScan { folder: folder.clone(), revision, next: page });
             }
             let matching=self.history_scan.as_ref().is_some_and(|scan|
                 scan.folder==folder&&scan.revision==revision&&scan.next==page);
@@ -955,10 +1006,11 @@ impl Cache {
                 }
             }
         }
-        let mut page = json!({"cached":true,"live":false,"owner":self.id,"rows":rows,
+        let mut page = json!({"cached":true,"live":false,"owner":self.id,
             "folders":view["folders"],"folder":view["folder"],"selected":null,"trash":view["trash"],
             "number":account.page,"accountCounts":view["accountCounts"],"older":view["older"],"newer":view["newer"],
             "body":"","rich":null,"files":[],"reply":false,"status":"Offline"});
+        page["rows"] = rows;
         let folder = &account.folders[account.folder];
         let path = page_file(dir, &folder.id, account.page);
         let current = dir.join("page");
@@ -1087,7 +1139,11 @@ impl Cache {
     }
 
     pub fn offline_read(&self, request: &Value) -> Result<(Value, Letter, Vec<u8>), &'static str> {
-        self.read_page(self.page.as_ref().ok_or(STALE)?, request)
+        let page = self.page.as_ref().ok_or(STALE)?;
+        let (index, letter, raw) = self.read_page(page, request)?;
+        let mut view = page.clone();
+        view["selected"] = json!(index);
+        Ok((view, letter, raw))
     }
 
     pub fn disconnected_read(&self, account: &Account, request: &Value) -> Result<(Value, Letter, Vec<u8>), &'static str> {
@@ -1100,10 +1156,12 @@ impl Cache {
         }
         let mut budget = MAX_BYTES;
         previews::restore(dir, &self.id, &mut page, &mut budget);
-        self.read_page(&page, request)
+        let (index, letter, raw) = self.read_page(&page, request)?;
+        page["selected"] = json!(index);
+        Ok((page, letter, raw))
     }
 
-    fn read_page(&self, page: &Value, request: &Value) -> Result<(Value, Letter, Vec<u8>), &'static str> {
+    fn read_page(&self, page: &Value, request: &Value) -> Result<(usize, Letter, Vec<u8>), &'static str> {
         if let Some(revision) = page.get("revision") {
             let folder = page["folders"][page["folder"].as_u64().ok_or(STALE)? as usize]["key"].as_str().ok_or(STALE)?;
             if json_file(&folder_state(self.dir.as_ref().ok_or(MISS)?, folder)).as_ref() != Some(revision) {
@@ -1118,17 +1176,20 @@ impl Cache {
         {
             return Err(STALE);
         }
+        let (letter, raw) = Self::read_original(self.dir.as_ref().ok_or(STALE)?, row, page["uidValidity"].is_u64())?;
+        Ok((index, letter, raw))
+    }
+
+    fn read_original(dir: &Path, row: &Value, imap: bool) -> Result<(Letter, Vec<u8>), &'static str> {
         let doc = row["doc"]
             .as_str()
             .filter(|s| s.len() == 16 && s.bytes().all(|b| b.is_ascii_hexdigit()))
             .ok_or(STALE)?;
-        let path = self.dir.as_ref().ok_or(STALE)?.join(doc);
+        let path = dir.join(doc);
         let size = row["bytes"].as_u64().ok_or(STALE)?;
-        if size > MAX_BYTES as u64 && page["uidValidity"].is_u64() {
+        if size > MAX_BYTES as u64 && imap {
             let letter = large_preview(&path, size, row["mid"].as_str()).ok_or("Large message preview unavailable")?;
-            let mut view = page.clone();
-            view["selected"] = json!(index);
-            return Ok((view, letter, Vec::new()));
+            return Ok((letter, Vec::new()));
         }
         let raw = read_limited(&path, MAX_BYTES).ok_or(MISS)?;
         if !valid_length(&path, size, raw.len() as u64) {
@@ -1141,9 +1202,7 @@ impl Cache {
         {
             return Err(STALE);
         }
-        let mut view = page.clone();
-        view["selected"] = json!(index);
-        Ok((view, letter, raw))
+        Ok((letter, raw))
     }
 
     pub fn resume(
@@ -1151,9 +1210,11 @@ impl Cache {
         record: &Value,
         online: &mut Account,
         mut req: Value,
+        parked: bool,
     ) -> Result<Value, &'static str> {
         let Some(page) = &self.page else {
             return if req.is_null() {
+                if parked { online.refresh()?; }
                 Ok(json!({"action":"resume"}))
             } else {
                 Err(STALE)
@@ -1180,6 +1241,12 @@ impl Cache {
             req["changes"]["destination"] = json!(folder(&req["changes"]["destination"])?);
         }
         let number = page_number(page, &action);
+        // A parked connection needs a fresh selection before any UID use.
+        // A page or folder change already performs that selection itself.
+        if parked && target == online.folder && number == online.page {
+            online.refresh()?;
+        }
+        // A refresh can land on page one when the previous window vanished.
         if target != online.folder || number != online.page {
             if action == "refresh" {
                 online.refresh_page(target, number)?;

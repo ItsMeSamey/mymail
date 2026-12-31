@@ -330,6 +330,7 @@ fn css_font(html: &mut String, font: &str) -> Option<()> {
     }
     Some(())
 }
+#[cfg(test)]
 fn write_span(
     html: &mut String,
     span: &Span,
@@ -514,6 +515,7 @@ fn cta_content_cost(cell: &Cell) -> Option<(usize, usize)> {
 }
 
 fn write_cta_content(html: &mut String, cell: &Cell, paper: Option<Rgb>) -> Option<()> {
+    let mut prefix = String::new();
     for (i, block) in cell.blocks.iter().enumerate() {
         if i != 0 {
             // MailCraft moves the spaces around pictures into the block
@@ -522,9 +524,7 @@ fn write_cta_content(html: &mut String, cell: &Cell, paper: Option<Rgb>) -> Opti
         }
         if !write_picture_with_outer_action(html, block, false, true)? {
             for span in &block.spans {
-                if !room_for_html(html, span.text.len()) { return None; }
-                write_span(html, span, None, false, paper)?;
-                if !room_for_html(html, 0) { return None; }
+                write_span_run(html, span, None, false, paper, false, &mut prefix)?;
             }
         }
         if !room_for_html(html, 0) { return None; }
@@ -721,8 +721,7 @@ fn write_picture_with_outer_action(
         max_height: if width.is_none() { height.map(|h| h.clamp(2, 1024)) } else { None },
         padding: block.image_padding.map(|p| [p.top.min(32), p.right.min(48), p.bottom.min(32), p.left.min(48)]),
     };
-    if let Some(image) = data.as_ref().and_then(|p| crate::images::raster(p)) {
-        picture.write(html, &image)?;
+    if data.as_ref().is_some_and(|bytes| picture.write_inline(html, bytes, MAX_HTML)) {
         return Some(true);
     }
     if let Some(marker) = picture.marker(src) {
@@ -1340,6 +1339,20 @@ mod tests {
             assert!(html.contains(marker), "{marker}: {html}");
         }
         assert!(!html.contains("cid:report"));
+
+        // A damaged CID icon must not swallow the label, create a second
+        // link or prevent later content from rendering inside the button.
+        let mut broken = cell.clone();
+        if let BlockKind::Image { data, .. } = &mut broken.blocks[1].kind {
+            *data = Some(mailcraft_html::Picture(Arc::new(b"\x89PNG\r\n\x1a\n".to_vec())));
+        }
+        let mut fallback = String::new();
+        let mut budget = MAX_RUNS;
+        append(&mut fallback, &[Block::new(BlockKind::Table(table(vec![broken])), vec![])],
+            &mut budget).unwrap();
+        assert!(fallback.contains("Open Report icon<br>report</a>"));
+        assert!(!fallback.contains("<img") && !fallback.contains("cid:"));
+        assert_eq!(fallback.matches("<a ").count(), 1);
 
         // The same admission and single-anchor content path is used when
         // two presentation cells hold different actions.

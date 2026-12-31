@@ -1,5 +1,6 @@
 // The same executable runs the real window and its isolated synthetic mail service.
 #include <QtTest/QTest>
+#include <QtTest/QSignalSpy>
 #include <iostream>
 #define main runMailbox
 #include "main.cpp"
@@ -38,6 +39,13 @@ int fixture() {
         auto request = QJsonDocument::fromJson(QByteArray::fromStdString(line)).object();
         auto action = request.value("action").toString();
         QJsonObject result;
+        if (action == "images") {
+            if (request["enabled"].toBool() || !request["id"].toString().contains("Synthetic receipt")) return 8;
+            QFile(marker("image-waiting")).open(QIODevice::WriteOnly);
+            for (int n=0; n<1200 && !QFile::exists(marker("image-release")); ++n) QThread::msleep(10);
+            std::cout << R"({"html":"<p>Obsolete image document</p><img src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGMQaPgARwzEcQBiUhgBrsojNwAAAABJRU5ErkJggg=='>"})" << std::endl;
+            return 0;
+        }
         if (action == "cache" && QFile::remove(marker("exit-on-refresh"))) {
             QFile(marker("exited")).open(QIODevice::WriteOnly);
             return 7;
@@ -146,11 +154,23 @@ int fixture() {
             if (action == "read") {
                 int i = request["id"].toInt(-1);
                 if (i < 0 || i >= rows.size() || rows.at(i).toObject()["key"] != request["key"]) return 3;
+                if (i == 5 && QFile::remove(marker("fail-read"))) {
+                    std::cout << R"({"error":"Offline. Retry when connected."})" << std::endl;
+                    continue;
+                }
                 if (i == 3) {
                     QFile(marker("reading")).open(QIODevice::WriteOnly);
                     for (int n=0; n<800 && !QFile::exists(marker("resume")); ++n) QThread::msleep(10);
                 }
-                result["body"] = body(i);
+                const QString tag = i == 2 ? "A" : "B";
+                const bool held = (i == 1 || i == 2) && QFile::rename(marker("hold-"+tag), marker("started-"+tag));
+                if (held) {
+                    for (int n=0; n<1200 && !QFile::exists(marker("release-"+tag)); ++n) QThread::msleep(10);
+                }
+                result["body"] = held ? "obsolete "+tag : body(i);
+                if (i == 6 && QFile::remove(marker("receipt"))) {
+                    result["rich"] = QStringLiteral(R"HTML(<p>Synthetic receipt</p><a href="https://example.invalid/review?a=1&amp;b=2" style="display:inline-block;box-sizing:border-box;max-width:100%;vertical-align:middle;white-space:normal;overflow-wrap:anywhere;text-align:center;text-decoration:none;background-color:#0041d9;color:#ffffff;padding:10px 12px 10px 12px;">Review order</a><table><tr><th>Subtotal</th><td>42</td></tr></table><!--bm-image:fixture-->)HTML");
+                }
                 result["selected"] = i;
                 result["original"] = QJsonObject{{"id",17}};
                 result["files"] = QJsonArray{QJsonObject{{"id",8},{"name","example.txt"},{"size",12}}};
@@ -163,6 +183,16 @@ int fixture() {
     }
     return 0;
 }
+
+struct PaintTimer : QObject {
+    QElapsedTimer elapsed;
+    qint64 first = -1;
+    bool eventFilter(QObject *, QEvent *event) override {
+        if (event->type() == QEvent::Paint && first < 0)
+            QTimer::singleShot(0, this, [this] { if (first < 0) first = elapsed.elapsed(); });
+        return false;
+    }
+};
 
 struct EnabledWatch : QObject {
     bool eventFilter(QObject *object, QEvent *event) override {
@@ -192,6 +222,39 @@ void drive() {
             if (!QTest::qWaitFor(ready, 2700)) qFatal("Timeout: %s", why);
         };
         wait([&]{return unified->isVisible() && unified->count()==36 && nav->count()==2;}, "startup");
+        {
+            MailHistoryQueue queue;
+            const QJsonObject first{{"user","one"}}, second{{"user","two"}};
+            QSignalSpy wakeups(&queue.delay, &QTimer::timeout);
+            queue.request(first, 9);
+            queue.request(second, 2);
+            queue.request(first, 1);
+            if (queue.delay.isActive() || !queue.take().isEmpty()) qFatal("History during foreground");
+            queue.setPaused(false);
+            queue.setPaused(true);
+            QTest::qWait(300);
+            if (!wakeups.isEmpty() || queue.delay.isActive()) qFatal("History polled while blocked");
+            queue.setPaused(false);
+            wait([&]{ return wakeups.count() == 1; }, "history release");
+            auto job = queue.take();
+            if (job["id"] != first || job["page"] != 1 || !queue.take().isEmpty())
+                qFatal("Lost first page or sent concurrent history");
+            queue.request(first, 1);
+            queue.setPaused(true);
+            if (queue.complete(8) != job || queue.delay.isActive()) qFatal("History bypassed pending move");
+            queue.setPaused(false);
+            wait([&]{ return wakeups.count() == 2; }, "history after move");
+            if (queue.take()["id"] != second) qFatal("Starved second mailbox");
+            queue.complete(0);
+            wait([&]{ return wakeups.count() == 3; }, "history successor");
+            job = queue.take();
+            if (job["id"] != first || job["page"] != 1) qFatal("Stale page displaced refresh");
+            queue.complete(2);
+            queue.clear();
+            queue.setPaused(false);
+            if (queue.delay.isActive() || !queue.take().isEmpty()) qFatal("History survived core shutdown");
+            qInfo("PASS history sleeps until foreground release and preserves account order");
+        }
         auto fold = window->findChild<QToolButton *>("toggleSidebar");
         auto preferences = window->findChild<QToolButton *>("sidebarSettings");
         if (!fold || !preferences || preferences->accessibleName().isEmpty() ||
@@ -257,9 +320,20 @@ void drive() {
             preview(1);
             QFile::remove(marker("reading"));
             QFile::remove(marker("resume"));
+            auto shell = window->findChild<QWidget *>("messageLoading");
+            PaintTimer timer;
+            shell->installEventFilter(&timer);
+            timer.elapsed.start();
             key(Qt::Key_Down);
+            if (!shell->isVisible() || !shell->findChild<QLabel *>("loadingPreview")->text().startsWith("Cached content"))
+                qFatal("Keyboard input did not immediately reveal the cached snippet");
             key(Qt::Key_Down);
             wait([]{return QFile::exists(marker("reading"));}, "delayed read");
+            wait([&]{ return timer.first >= 0 && shell->isVisible(); }, "loading surface paint");
+            if (shell->findChild<QLabel *>("loadingSubject")->text() != "Subject 3" ||
+                shell->findChild<QLabel *>("loadingSender")->text() != "Test" ||
+                !shell->findChild<QProgressBar *>()->isVisible()) qFatal("Missing pending header");
+            qInfo() << "PASS first loading paint ms" << timer.first << list->objectName();
             // Cross both viewport edges repeatedly while the live read is blocked.
             for (int i = 0; i < 120; ++i) {
                 const int delta = (i / 30) % 2 ? -1 : 1;
@@ -272,6 +346,7 @@ void drive() {
             if (list->currentRow()!=4 || !list->item(1)->isSelected() || !list->item(4)->isSelected())
                 qFatal("Rapid navigation lost checks");
             preview(4);
+            if (shell->isVisible()) qFatal("Late loading surface covered a newer preview");
             QFile(marker("resume")).open(QIODevice::WriteOnly);
             list->scrollToItem(list->item(2));
             QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, list->visualItemRect(list->item(2)).center());
@@ -443,6 +518,110 @@ void drive() {
         QTest::keyClick(nav->view(), Qt::Key_Return);
         wait([&]{return account->isVisible() && account->count()==36;}, "account");
         exercise(account);
+        auto shell = window->findChild<QWidget *>("messageLoading");
+        QFile(marker("fail-read")).open(QIODevice::WriteOnly);
+        auto clickMessage = [&](int row) {
+            auto item = account->item(row);
+            account->scrollToItem(item);
+            QTest::mouseClick(account->viewport(), Qt::LeftButton, Qt::NoModifier, account->visualItemRect(item).center());
+        };
+        // Keep the image lookup behind a barrier while the real native
+        // action, data table and a newer cached message are exercised.
+        QFile::remove(marker("image-release"));
+        QFile::remove(marker("image-waiting"));
+        QFile(marker("receipt")).open(QIODevice::WriteOnly);
+        clickMessage(6);
+        auto receiptPane = window->findChild<QWidget *>("readerPane");
+        auto receipt = receiptPane->findChild<QTextBrowser *>();
+        wait([&]{return receipt->toPlainText().contains("Subtotal") && QFile::exists(marker("image-waiting"));}, "receipt and delayed image");
+        QPointer<QProcess> imageWorker = window->findChild<QProcess *>("messageImages");
+        if (!imageWorker || imageWorker->state() != QProcess::Running) qFatal("Expected blocked image worker");
+        auto document = dynamic_cast<PassiveDocument *>(receipt->document());
+        if (!document || document->readerActions().size() != 1) qFatal("Lost native action or table identity");
+        receipt->setFocus();
+        window->resize(540, 460);
+        wait([&]{ return receipt->isVisible() && !account->isVisible(); }, "compact receipt");
+        if (receipt->horizontalScrollBar()->maximum() > 0 || receipt->viewport()->grab().isNull())
+            qFatal("Narrow receipt clipped the action or table");
+        QTest::keyClick(receipt, Qt::Key_Tab);
+        if (receipt->textCursor().selectedText().simplified() != "Review order") qFatal("Keyboard missed the receipt action");
+        QTest::keyClick(receipt, Qt::Key_Return);
+        wait([&]{ auto link = receiptPane->findChild<QWidget *>("messageLink");
+            return link && link->isVisible() && link->findChild<QPlainTextEdit *>()->toPlainText() == "https://example.invalid/review?a=1&b=2";
+        }, "keyboard action confirmation");
+        window->resize(1160, 740);
+        wait([&]{ return account->isVisible(); }, "restored list beside receipt");
+        account->setFocus();
+        QFile::remove(marker("reading"));
+        QFile::remove(marker("resume"));
+        clickMessage(3);
+        wait([]{ return QFile::exists(marker("reading")); }, "foreground read before replacement");
+        clickMessage(1);
+        preview(1);
+        QFile(marker("image-release")).open(QIODevice::WriteOnly);
+        wait([&]{ return !imageWorker; }, "retired image worker");
+        if (receipt->toPlainText() != body(1)) qFatal("Old image reply replaced the current cached body");
+        QFile(marker("resume")).open(QIODevice::WriteOnly);
+        wait([&]{ return refresh->isEnabled(); }, "foreground replacement");
+        preview(1);
+        qInfo("PASS receipt table, keyboard action and stale image reply isolation");
+        account->setFocus();
+        window->resize(620, 520);
+        auto pane = window->findChild<QWidget *>("readerPane");
+        wait([&]{ return !pane->isVisible() && account->isVisible(); }, "compact list");
+        for (QString tag : {"A","B"}) {
+            QFile::remove(marker("started-"+tag));
+            QFile::remove(marker("release-"+tag));
+            QFile(marker("hold-"+tag)).open(QIODevice::WriteOnly);
+        }
+        PaintTimer compactTimer;
+        auto snippet = shell->findChild<QLabel *>("loadingPreview");
+        snippet->installEventFilter(&compactTimer);
+        for (auto text : window->findChildren<QTextBrowser *>())
+            QObject::connect(text, &QTextBrowser::textChanged, &compactTimer, [text] {
+                if (text->toPlainText().startsWith("obsolete ")) qFatal("Stale body committed");
+            });
+        compactTimer.elapsed.start();
+        clickMessage(2);
+        wait([&]{ return compactTimer.first >= 0; }, "compact snippet paint");
+        if (!snippet->isVisible() || !snippet->text().startsWith("Cached content") || !account->isVisible() ||
+            shell->findChild<QLabel *>("loadingSubject")->text() != "Subject 2" ||
+            shell->findChild<QLabel *>("loadingSender")->text() != "Test") qFatal("Missing compact envelope");
+        qInfo() << "PASS first compact loading paint ms" << compactTimer.first;
+        wait([]{return QFile::exists(marker("started-A"));}, "held compact A");
+        QTest::keyClicks(search, "S");
+        if (search->text() != "S") qFatal("Search blocked by read");
+        QTest::keyClick(search, Qt::Key_Backspace);
+        clickMessage(1);
+        wait([]{return QFile::exists(marker("started-B"));}, "held compact B");
+        if (shell->findChild<QLabel *>("loadingSubject")->text() != "Subject 1") qFatal("Stale compact shell");
+        QElapsedTimer content;
+        content.start();
+        clickMessage(2);
+        preview(2);
+        for (auto text : window->findChildren<QTextBrowser *>())
+            if (text->isVisible() && text->toPlainText() == body(2) && text->viewport()->grab().isNull())
+                qFatal("Missing body paint");
+        qInfo() << "PASS last A to captured body ms" << content.elapsed();
+        auto backButton = window->findChild<QToolButton *>("backToMessages");
+        wait([&]{ return backButton->isVisible() && !shell->isVisible(); }, "compact body adoption");
+        backButton->click();
+        wait([&]{ return account->isVisible(); }, "compact back");
+        QFile(marker("release-B")).open(QIODevice::WriteOnly);
+        QFile(marker("release-A")).open(QIODevice::WriteOnly);
+        wait([&]{ return refresh->isEnabled(); }, "stale reads settled");
+        if (!account->isVisible() || shell->isVisible()) qFatal("Back undone by stale read");
+        clickMessage(5);
+        wait([&]{ return !shell->isVisible() && (search->placeholderText().contains("Retry when connected") ||
+                window->windowTitle().contains("Retry when connected")); }, "offline read feedback");
+        if (!account->isEnabled()) qFatal("Failure disabled the mailbox");
+        window->resize(1160, 740);
+        wait([&]{return pane->isVisible();}, "restore wide reader");
+        clickMessage(5);
+        clickMessage(5);
+        preview(5);
+        wait([&]{return !shell->isVisible() && refresh->isEnabled();}, "repeated open did not settle");
+        qInfo("PASS failed read leaves list active and repeated open restores the body");
         nav->setCurrentIndex(0);
         nav->activated(0);
         wait([&]{return unified->isVisible() && unified->count()==72;}, "return to unified");

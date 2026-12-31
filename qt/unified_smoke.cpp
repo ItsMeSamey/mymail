@@ -46,11 +46,14 @@ int fixture() {
         const auto request = QJsonDocument::fromJson(QByteArray::fromStdString(line)).object();
         const auto action = request.value("action").toString();
         QJsonObject result;
-        if (action == "centeral-credential-import") {
-            if (checked) return 8;
+        if (action == "centeral-settings") {
+            if (request["account"] != "synthetic" || request["localDevice"] != "fixture-device") return 50;
+            result = {{"account","synthetic"},{"localDevice","fixture-device"},{"preferences",QJsonObject{}}};
+        } else if (action == "centeral-credential-import") {
+            if (checked || request["account"] != "synthetic" || request["local"] != "fixture-device") return 8;
             checked = true;
             if (!delayUntilPreview("discovering", "previewed")) return 14;
-            result = {{"account","synthetic"}, {"accounts",QJsonArray{owner(1), owner(2)}}};
+            result = {{"account","synthetic"}, {"local","fixture-device"}, {"accounts",QJsonArray{owner(1), owner(2)}}};
         } else if (action == "connect") {
             if (connected >= 3 || request.value("id") != owner(connected)) return 9;
             result = {{"live",true}, {"draftOwner",owner(connected++)}, {"rows",QJsonArray{}}};
@@ -565,6 +568,15 @@ int main(int argc, char **argv) {
     for (auto key : {"HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"})
         qputenv(key, home.path().toUtf8());
     qputenv("QT_QPA_PLATFORM", "offscreen");
+    // This scenario exercises a reviewed synthetic roster. The unconfigured
+    // startup that must never request a roster lives in interaction_checks.
+    QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, home.path());
+    QSettings reviewed("SmallThingz", "BetterMail");
+    if (!QDir::cleanPath(reviewed.fileName()).startsWith(home.path() + "/")) return 51;
+    reviewed.setValue("centeral/syncOwner", "synthetic");
+    reviewed.setValue("centeral/syncLocal", "fixture-device");
+    reviewed.sync();
+    if (reviewed.status() != QSettings::NoError) return 51;
     argv[1] = nullptr;
     return runMailbox(1, argv);
 }
