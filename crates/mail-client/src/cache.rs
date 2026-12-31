@@ -250,46 +250,55 @@ fn page_file(dir: &Path, folder: &str, number: u32) -> PathBuf {
 // Retain the originals referenced by the retained lists. Only orphaned
 // originals compete for the spare cache budget.
 fn trim(dir: &Path, current_page: &Path) -> io::Result<()> {
-    let mut entries = Vec::new();
+    const PAGES: usize = 24;
+    const BODIES: usize = 256;
+    const BYTES: u64 = 96 * 1024 * 1024;
+    let mut pages = Vec::new();
+    let mut bodies = Vec::new();
+    let mut total = 0u64;
     for entry in fs::read_dir(dir)?.flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
         let hash = name.strip_prefix('p').unwrap_or(&name);
-        if hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
-            if let Ok(meta) = entry.metadata() {
-                let path = entry.path();
-                // The current page used to be rewritten immediately before
-                // trimming. Pin it explicitly when a no-op save retained an
-                // older mtime (e.g. another native session visited pages).
-                entries.push((
-                    path == current_page,
-                    meta.modified().ok(),
-                    path,
-                    name.starts_with('p'),
-                    meta.len(),
-                ));
-            }
+        if hash.len() != 16 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else { continue };
+        let path = entry.path();
+        if name.starts_with('p') {
+            // A no-op save can leave the active page with an old mtime.
+            pages.push((path == current_page, meta.modified().ok(), path));
+        } else {
+            total = total.saturating_add(meta.len());
+            bodies.push((meta.modified().ok(), path, meta.len()));
         }
     }
-    entries.sort_unstable();
-    let mut pinned = std::collections::HashSet::new();
-    for (n, (_, _, path, _, _)) in entries.iter().rev().filter(|e| e.3).enumerate() {
-        if n >= 24 {
+    if pages.len() > PAGES {
+        pages.sort_unstable();
+        for (_, _, path) in pages.drain(..pages.len() - PAGES) {
             let _ = fs::remove_file(path);
-        } else if let Some(page) = json_file(path) {
+        }
+    }
+    // If all originals fit, the orphan subset fits without reading any pages.
+    if bodies.len() <= BODIES && total <= BYTES {
+        return Ok(());
+    }
+    let mut pinned = std::collections::HashSet::new();
+    for (_, _, path) in pages {
+        if let Some(page) = json_file(&path) {
             if let Some(rows) = page["rows"].as_array() {
                 pinned.extend(rows.iter().filter_map(|row| row["doc"].as_str().map(str::to_owned)));
             }
         }
     }
-    let (mut bodies, mut bytes) = (0, 0);
-    for (_, _, path, page, size) in entries.into_iter().rev() {
-        if page || path.file_name().and_then(|n| n.to_str()).is_some_and(|n| pinned.contains(n)) {
-            continue;
-        }
-        bytes += size;
-        bodies += 1;
-        if bodies > 256 || bytes > 96 * 1024 * 1024 {
+    bodies.retain(|(_, path, _)| {
+        !path.file_name().and_then(|n| n.to_str()).is_some_and(|n| pinned.contains(n))
+    });
+    bodies.sort_unstable();
+    let mut bytes = 0u64;
+    for (n, (_, path, size)) in bodies.into_iter().rev().enumerate() {
+        bytes = bytes.saturating_add(size);
+        if n >= BODIES || bytes > BYTES {
             let _ = fs::remove_file(path.with_extension("length"));
             let _ = fs::remove_file(path);
         }
@@ -1400,6 +1409,39 @@ fn offline_epoch_snapshot_opens_exact_immutable_original_without_writes(){
     assert!(b.text.contains("BBB"));
     assert_ne!(Sha256::digest(&bytes_a),Sha256::digest(&bytes_b));
     assert_eq!(fs::read(first_path).unwrap(),raw_a);
+}
+
+#[cfg(test)]
+#[test]
+fn maildir_trim_counts_only_unreferenced_originals() {
+    let dir = std::env::temp_dir().join(format!("bettermail-trim-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let page = page_file(&dir, "Inbox", 1);
+    write(&page, br#"{"rows":[{"doc":"0000000000000000"}]}"#).unwrap();
+    let body = |n: usize| dir.join(format!("{n:016x}"));
+    let oldest = body(1);
+    let marker = oldest.with_extension("length");
+    write(&marker, &[1; 8]).unwrap();
+    for n in 0..=1 {
+        write(&body(n), b"x").unwrap();
+        fs::File::open(body(n)).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+    }
+    let large = fs::File::create(body(2)).unwrap();
+    large.set_len(96 * 1024 * 1024 - 1).unwrap();
+    trim(&dir, &page).unwrap();
+    assert!(oldest.exists() && marker.exists());
+    large.set_len(96 * 1024 * 1024).unwrap();
+    trim(&dir, &page).unwrap();
+    assert!(!oldest.exists() && !marker.exists());
+    assert!(body(0).exists() && body(2).exists());
+
+    large.set_len(1).unwrap();
+    drop(large);
+    for n in 3..=258 { write(&body(n), b"x").unwrap(); }
+    trim(&dir, &page).unwrap();
+    assert!(body(0).exists());
+    assert_eq!((2..=258).filter(|&n| body(n).exists()).count(), 256);
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[cfg(test)]
