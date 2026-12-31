@@ -740,7 +740,7 @@ class MailScrollAnchorTest {
     fun composeClearsMessagesOnCompactScreens() = mounted(focused = true) { owner ->
         owner.model.page.value = visualInbox()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
-        for ((width, height) in listOf(320 to 480, 360 to 640, 480 to 320)) {
+        for ((width, height) in listOf(320 to 480, 360 to 640, 480 to 320, 720 to 900)) {
             fun draw() = repeat(2) { layout(owner, width, height) }
             draw()
             val list = mailList(owner)
@@ -749,8 +749,24 @@ class MailScrollAnchorTest {
             val compose = views(owner.window.decorView).single { it.isShown && it.contentDescription == "Compose" }
             fun top(v: View) = IntArray(2).also { v.getLocationOnScreen(it) }[1]
             captureMailScreen(owner, "inbox-$width-$height")
-            assertTrue("Compose overlaps messages at $width x $height", top(list) + list.height <= top(compose))
-            assertTrue(compose.isEnabled && compose.isClickable && compose.height >= 48)
+            val button = compose as smallthingz.ui.components.NativeMaterialButtonView
+            val host = compose.parent as android.widget.FrameLayout
+            assertSame("No extra compose row", list.parent.parent, host)
+            assertEquals(owner.dp(54), compose.width)
+            assertEquals(owner.dp(54), compose.height)
+            assertEquals("No visible label", null, button.label.parent)
+            assertEquals("", button.label.getText().toString())
+            assertEquals("Compose", compose.tooltipText.toString())
+            // Robolectric has no compositor, so the standalone host may not
+            // advertise a live node. Ask the actual accessibility delegate to populate one.
+            val node = android.view.accessibility.AccessibilityNodeInfo()
+            button.mergedRowAccessibility.onInitializeAccessibilityNodeInfo(button, node)
+            assertEquals("Compose", node.contentDescription?.toString())
+            assertTrue(compose.isEnabled && compose.isClickable)
+            assertTrue("List reaches beneath floating action", top(list) + list.height > top(compose))
+            assertTrue("Tail clearance allows final item above compose", list.paddingBottom >= compose.height)
+            assertTrue("Compose sits at end", compose.right > host.width / 2)
+            assertTrue("Compose sits at bottom", compose.bottom > host.height / 2)
             val first = list.getChildAt(0)
             val subject = first.findViewById<View>(MailUi.id.message_list_second_line)
             val preview = first.findViewById<View>(MailUi.id.message_list_preview)
@@ -763,7 +779,21 @@ class MailScrollAnchorTest {
             captureMailScreen(owner, "last-$width-$height")
             assertEquals(list.count - 1, list.lastVisiblePosition)
             assertTrue(top(list) + list.getChildAt(list.childCount - 1).bottom <= top(compose))
+            owner.model.busy.value = true
+            draw()
+            assertEquals(owner.dp(54), compose.width)
+            assertTrue(compose.isEnabled)
+            owner.model.busy.value = false
+            draw()
+            assertEquals(owner.dp(54), compose.width)
         }
+        val search = owner.toolbar.menu.findItem(99)
+        assertTrue(search.expandActionView())
+        repeat(2) { layout(owner) }
+        assertEquals(0, mailList(owner).paddingBottom)
+        assertTrue(search.collapseActionView())
+        repeat(2) { layout(owner) }
+        assertTrue(mailList(owner).paddingBottom >= owner.dp(54))
     }
 
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
