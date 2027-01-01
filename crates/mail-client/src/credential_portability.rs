@@ -1,11 +1,81 @@
 //! Provider-independent account records for user-directed backup and device sync.
 use serde_json::{json, Value};
+use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
+use std::{cell::Cell, fmt};
 use ring::{aead, pbkdf2};
 use std::num::NonZeroU32;
 use ring::rand::{SecureRandom, SystemRandom};
 
 const MAX_FILE: usize = 256 * 1024;
 const MAX_ACCOUNTS: usize = 64;
+// Existing Android portable JSON contract: root depth zero and at most
+// 64 nested value edges. Bound both recursive reads and exports identically.
+const PORTABLE_DEPTH: usize = 64;
+const DUPLICATE_KEY: &str = "Credential backup contains duplicate JSON keys";
+const TOO_DEEP: &str = "Credential backup exceeds supported JSON nesting depth";
+const BAD_JSON: &str = "Invalid credential JSON file";
+
+struct PortableSeed<'a> { depth: usize, reason: &'a Cell<Option<&'static str>> }
+impl<'de> DeserializeSeed<'de> for PortableSeed<'_> {
+    type Value = Value;
+    fn deserialize<D: de::Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> {
+        if self.depth > PORTABLE_DEPTH {
+            self.reason.set(Some(TOO_DEEP));
+            return Err(de::Error::custom(TOO_DEEP));
+        }
+        d.deserialize_any(self)
+    }
+}
+impl<'de> Visitor<'de> for PortableSeed<'_> {
+    type Value = Value;
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("a JSON value") }
+    fn visit_bool<E: de::Error>(self, v: bool) -> Result<Value,E> { Ok(Value::Bool(v)) }
+    fn visit_i64<E: de::Error>(self, v: i64) -> Result<Value,E> { Ok(v.into()) }
+    fn visit_u64<E: de::Error>(self, v: u64) -> Result<Value,E> { Ok(v.into()) }
+    fn visit_f64<E: de::Error>(self, v: f64) -> Result<Value,E> {
+        serde_json::Number::from_f64(v).map(Value::Number).ok_or_else(|| E::custom(BAD_JSON))
+    }
+    fn visit_str<E: de::Error>(self, v: &str) -> Result<Value,E> { Ok(Value::String(v.into())) }
+    fn visit_string<E: de::Error>(self, v: String) -> Result<Value,E> { Ok(Value::String(v)) }
+    fn visit_unit<E: de::Error>(self) -> Result<Value,E> { Ok(Value::Null) }
+    fn visit_none<E: de::Error>(self) -> Result<Value,E> { Ok(Value::Null) }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value,A::Error> {
+        let mut values = Vec::new();
+        while let Some(value) = seq.next_element_seed(PortableSeed { depth:self.depth+1, reason:self.reason })? {
+            values.push(value);
+        }
+        Ok(Value::Array(values))
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value,A::Error> {
+        let mut fields = serde_json::Map::new();
+        while let Some(key) = map.next_key::<String>()? {
+            if fields.contains_key(&key) {
+                self.reason.set(Some(DUPLICATE_KEY));
+                return Err(de::Error::custom(DUPLICATE_KEY));
+            }
+            let value = map.next_value_seed(PortableSeed { depth:self.depth+1, reason:self.reason })?;
+            fields.insert(key,value);
+        }
+        Ok(Value::Object(fields))
+    }
+}
+fn strict_portable_json(bytes: &[u8]) -> Result<Value,&'static str> {
+    let reason = Cell::new(None);
+    let mut parser = serde_json::Deserializer::from_slice(bytes);
+    let root = PortableSeed { depth:0, reason:&reason }.deserialize(&mut parser)
+        .map_err(|_| reason.get().unwrap_or(BAD_JSON))?;
+    parser.end().map_err(|_| BAD_JSON)?;
+    Ok(root)
+}
+fn portable_depth(value:&Value, depth:usize) -> Result<(),&'static str> {
+    if depth > PORTABLE_DEPTH { return Err(TOO_DEEP); }
+    match value {
+        Value::Array(items) => { for v in items { portable_depth(v,depth+1)?; } }
+        Value::Object(items) => { for v in items.values() { portable_depth(v,depth+1)?; } }
+        _ => ()
+    }
+    Ok(())
+}
 
 fn field(value: &Value, name: &str) -> Result<(), &'static str> {
     let text = value[name].as_str().ok_or("Invalid credential record")?;
@@ -36,6 +106,9 @@ fn native_owner(value: &Value) -> Result<CredentialOwner, &'static str> {
 /// Preserve the original provider registration and any account-specific fields.
 /// Consumers decide whether a provider will accept an imported credential.
 pub(crate) fn export(accounts: &[Value]) -> Result<Vec<u8>, &'static str> {
+    encode_accounts(accounts, true)
+}
+fn encode_accounts(accounts: &[Value], portable:bool) -> Result<Vec<u8>, &'static str> {
     if accounts.len() > MAX_ACCOUNTS { return Err("Too many accounts"); }
     let mut seen = std::collections::HashSet::new();
     for account in accounts {
@@ -51,20 +124,32 @@ pub(crate) fn export(accounts: &[Value]) -> Result<Vec<u8>, &'static str> {
             field(account, "password")?;
         }
     }
-    let bytes = serde_json::to_vec(&json!({"format":"bettermail-credentials","version":1,"accounts":accounts}))
-        .map_err(|_| "Invalid credential record")?;
+    let root = json!({"format":"bettermail-credentials","version":1,"accounts":accounts});
+    if portable { portable_depth(&root,0)?; }
+    let bytes = serde_json::to_vec(&root).map_err(|_| "Invalid credential record")?;
     if bytes.len() > MAX_FILE { return Err("Credential file too large"); }
     Ok(bytes)
 }
 
 pub(crate) fn import(bytes: &[u8]) -> Result<Vec<Value>, &'static str> {
     if bytes.len() > MAX_FILE { return Err("Credential file too large"); }
+    let root = strict_portable_json(bytes)?;
+    checked_accounts(&root, true)
+}
+// Legacy sync snapshots retain their previous exact parsing/validation; the
+// strict portable file contract is only for an explicit backup or restore.
+#[cfg(all(unix, not(target_os = "android")))]
+fn import_snapshot(bytes: &[u8]) -> Result<Vec<Value>, &'static str> {
+    if bytes.len() > MAX_FILE { return Err("Credential file too large"); }
     let root: Value = serde_json::from_slice(bytes).map_err(|_| "Invalid credential file")?;
+    checked_accounts(&root, false)
+}
+fn checked_accounts(root:&Value, portable:bool) -> Result<Vec<Value>, &'static str> {
     if root["format"] != "bettermail-credentials" || root["version"] != 1 {
         return Err("Unsupported credential file");
     }
     let accounts = root["accounts"].as_array().ok_or("Invalid credential file")?;
-    export(accounts)?;
+    encode_accounts(accounts,portable)?;
     Ok(accounts.clone())
 }
 
@@ -148,7 +233,7 @@ pub(crate) mod sync {
             let mut original_owners = std::collections::HashMap::new();
             for file in files {
                 let mut document_owners = std::collections::HashSet::new();
-                let incoming = import(file)?;
+                let incoming = import_snapshot(file)?;
                 let doc: Value = serde_json::from_slice(file).map_err(|_| BAD)?;
                 let removed = doc.get("removed").map(|value| value.as_array().ok_or(BAD)).transpose()?
                     .into_iter().flatten().cloned();
@@ -229,7 +314,7 @@ pub(crate) mod sync {
             self.rows.push(row);
             let (accounts, removed):(Vec<_>,Vec<_>)=self.rows.iter().cloned()
                 .partition(|item| item.get("password").is_some() || item.get("refresh").is_some());
-            export(&accounts)?;
+            encode_accounts(&accounts,false)?;
             let bytes=serde_json::to_vec(&json!({"format":"bettermail-credentials","version":1,
                 "accounts":accounts,"removed":removed})).map_err(|_|BAD)?;
             if bytes.len()>MAX_FILE{return Err(BAD);}
@@ -330,6 +415,39 @@ mod tests {
     fn rejects_missing_auth_and_oversized_file() {
         assert!(export(&[json!({"host":"mail.example.org","user":"a@example.org"})]).is_err());
         assert!(import(&vec![b'a'; MAX_FILE + 1]).is_err());
+    }
+
+    #[test]
+    fn portable_json_rejects_ambiguous_keys_plain_and_authenticated_encrypted() {
+        for bad in [
+            br#"{"format":"bettermail-credentials","version":1,"version":1,"accounts":[]}"#.as_slice(),
+            br#"{"format":"bettermail-credentials","version":1,"accounts":[{"host":"mail.invalid","user":"synthetic","password":"one","password":"two"}]}"#.as_slice(),
+            br#"{"format":"bettermail-credentials","version":1,"accounts":[{"host":"mail.invalid","user":"synthetic","password":"one","metadata":{"a":1,"\u0061":2}}]}"#.as_slice(),
+        ] {
+            assert_eq!(import(bad),Err(DUPLICATE_KEY));
+            let encrypted = seal(bad.to_vec(),"synthetic-only").unwrap();
+            assert_eq!(decrypt(&encrypted,"synthetic-only"),Err(DUPLICATE_KEY));
+        }
+        assert_eq!(import(br#"{"format":"bettermail-credentials","version":1,"accounts":[]} trailing"#),Err(BAD_JSON));
+    }
+
+    #[test]
+    fn portable_depth_matches_android_and_export_cannot_emit_unreadable_backup() {
+        fn account(wrappers:usize) -> Value {
+            let mut leaf = json!("synthetic-leaf");
+            for _ in 0..wrappers { leaf = json!([leaf]); }
+            json!({"host":"mail.invalid","user":"synthetic","password":"fixture","metadata":leaf})
+        }
+        let accepted=vec![account(61)];
+        let raw=export(&accepted).unwrap();
+        assert_eq!(import(&raw).unwrap(),accepted);
+        assert_eq!(decrypt(&encrypt(&accepted,"synthetic-only").unwrap(),"synthetic-only").unwrap(),accepted);
+        let refused=vec![account(62)];
+        assert_eq!(export(&refused),Err(TOO_DEEP));
+        assert_eq!(encrypt(&refused,"synthetic-only"),Err(TOO_DEEP));
+        let invalid=serde_json::to_vec(&json!({"format":"bettermail-credentials","version":1,"accounts":refused})).unwrap();
+        assert_eq!(import(&invalid),Err(TOO_DEEP));
+        assert_eq!(decrypt(&seal(invalid,"synthetic-only").unwrap(),"synthetic-only"),Err(TOO_DEEP));
     }
 
     #[test]
