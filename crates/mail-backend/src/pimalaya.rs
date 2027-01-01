@@ -1315,23 +1315,19 @@ pub mod live {
                 .or_else(|| self.previews.get(&self.rows.get(index)?.id)?.complete.as_deref())
         }
 
-        pub fn thread(&self, index: usize) -> Option<&str> {
+        pub fn thread_and_preview(&self, index: usize) -> (Option<&str>, String) {
             let row = &self.rows[index];
-            self.cache.iter().find(|c| c.folder == self.folder && c.uid_validity==self.uid_validity && c.uid == row.id && c.size == row.size &&
-                row.message_id.as_ref().is_none_or(|id| id == &c.letter.message_id))
-                .map(|c| c.letter.thread.as_str()).or_else(|| self.previews.get(&row.id)?.thread.as_deref()).or(row.message_id.as_deref()).filter(|id| !id.is_empty())
-        }
-
-        pub fn preview(&self, index: usize) -> String {
-            let row = &self.rows[index];
+            let cached = self.cached_message(index);
             let known = self.previews.get(&row.id);
-            if let Some(preview) = known.filter(|p| !p.incomplete && !p.text.is_empty()) {
-                return preview.text.clone();
-            }
-            self.cached_message(index)
-                .map(|c| mailcraft_html::text_preview(&c.letter.text, 180))
-                .filter(|line| !line.is_empty() && line != row.subject.trim())
-                .or_else(|| known.map(|p| p.text.clone())).unwrap_or_default()
+            let thread = cached.map(|c| c.letter.thread.as_str())
+                .or_else(|| known?.thread.as_deref()).or(row.message_id.as_deref()).filter(|id| !id.is_empty());
+            let preview = match known {
+                Some(p) if !p.incomplete && !p.text.is_empty() => p.text.clone(),
+                _ => cached.map(|c| mailcraft_html::text_preview(&c.letter.text, 180))
+                    .filter(|line| !line.is_empty() && line != row.subject.trim())
+                    .or_else(|| known.map(|p| p.text.clone())).unwrap_or_default(),
+            };
+            (thread, preview)
         }
 
         pub fn batch(&mut self, keys: &[&str], action: &str, target: Option<usize>) -> Result<(), &'static str> {
@@ -1554,14 +1550,18 @@ pub mod live {
         assert_eq!(fs::read(&duplicate).unwrap(), raw);
         let mut account = Account::maildir(&root).unwrap();
         assert_eq!(account.row_key(0).as_deref(), Some(id));
-        assert_eq!(account.preview(0), "Meeting notes");
+        assert_eq!(account.thread_and_preview(0).1, "Meeting notes");
         let trash = account.trash().unwrap();
         account.batch(&[id], "trash", None).unwrap();
         assert!(!source.exists());
         account.select(trash).unwrap();
         assert_eq!(account.row_key(0).as_deref(), Some(id));
-        assert_eq!(account.preview(0), "Meeting notes");
-        assert_eq!(account.read(0).unwrap().text.trim(), "Meeting notes");
+        assert_eq!(account.thread_and_preview(0).1, "Meeting notes");
+        let letter = account.read(0).unwrap();
+        assert_eq!(letter.text.trim(), "Meeting notes");
+        let (thread, preview) = account.thread_and_preview(0);
+        assert_eq!(thread, Some(letter.thread.as_str()));
+        assert_eq!(preview, "Meeting notes");
         account.set_seen(0, true).unwrap();
         account.refresh().unwrap();
         assert_eq!(account.row_key(0).as_deref(), Some(id));

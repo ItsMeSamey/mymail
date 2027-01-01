@@ -317,8 +317,12 @@ pub(crate) fn route(
     let rows=account.rows.iter().enumerate().map(|(id,row)|{
         let sender=row.from.first().map(|a|a.name.as_ref().filter(|s|!s.is_empty()).unwrap_or(&a.email));
         let key=account.row_key(id).ok_or("Mailbox returned an ambiguous message identity")?;
-        Ok(json!({"id":id,"key":key,"mid":row.message_id,"bytes":row.size,"thread":account.thread(id),"preview":account.preview(id),"sender":sender,"address":row.from.first().map(|a|&a.email),"subject":row.subject,"date":row.date.as_ref().map(|d|d.timestamp_millis()),
-            "star":row.flags.iter().any(|f|f.is_flagged()),"read":account.pending(id) || row.flags.iter().any(|f|f.is_seen())}))
+        let (thread, preview) = account.thread_and_preview(id);
+        let mut item = json!({"id":id,"mid":row.message_id,"bytes":row.size,"thread":thread,"sender":sender,"address":row.from.first().map(|a|&a.email),"subject":row.subject,"date":row.date.as_ref().map(|d|d.timestamp_millis()),
+            "star":row.flags.iter().any(|f|f.is_flagged()),"read":account.pending(id) || row.flags.iter().any(|f|f.is_seen())});
+        item["key"] = Value::String(key);
+        item["preview"] = Value::String(preview);
+        Ok(item)
     }).collect::<Result<Vec<_>,&'static str>>()?;
     let mut view = json!({"live":true,"trash":account.trash().is_some(),"files":[],"reply":false,"replyFields":null,"folder":account.folder,"selected":selected,
         "body":"","rich":null,"number":account.page,"accountCounts":{"scope":"inbox-and-declared-starred","unread":counts.unread,"starred":counts.starred,"observedAtMillis":counts.observed_millis},"older":account.older(),"newer":account.newer(),"status":if rows.is_empty() {"No messages"} else {status}});
