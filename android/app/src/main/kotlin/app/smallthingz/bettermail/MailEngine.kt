@@ -17,6 +17,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -77,19 +78,43 @@ internal class MailModel @JvmOverloads constructor(
         catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Throwable) { throw CredentialSyncStepFailure(step, failure) }
 
+    private val credentialSyncStatusWriter = CredentialSyncStatusWriter()
+    private val lastCredentialStatusFault = java.util.concurrent.atomic.AtomicReference<CredentialSyncStatusFault?>()
     private fun recordCredentialSyncFailure(failure: Throwable?) {
-        val status = getApplication<Application>().getSharedPreferences("centeral-sync-status", 0).edit()
-        if (failure == null) status.clear()
-        else {
-            val source = (failure as? CredentialSyncStepFailure)?.failure ?: failure
-            status.putString("failure", (source as? CenteralFailure)?.kind?.name ?: "Unknown")
-            status.putString("step", (failure as? CredentialSyncStepFailure)?.step ?: "setup")
-        }
-        check(status.commit())
+        val source = (failure as? CredentialSyncStepFailure)?.failure ?: failure
+        val label = failure?.let { (source as? CenteralFailure)?.kind?.name ?: "Unknown" }
+        val step = failure?.let { (failure as? CredentialSyncStepFailure)?.step ?: "setup" }
+        val status = try { getApplication<Application>().getSharedPreferences("centeral-sync-status", 0) }
+            catch (_: Exception) { null }
+        val fault = if(status == null) CredentialSyncStatusFault.OPEN else credentialSyncStatusWriter.record(status,label,step)
+        // Diagnostic side effect must not convert a successfully committed
+        // account operation to a failure. Report once per fault transition.
+        if(lastCredentialStatusFault.getAndSet(fault)!=fault && fault!=null) error(fault.notice)
     }
 
-    private suspend fun credentialOperation(work: () -> List<JSONObject>) {
+    val vaultUnavailable = MutableStateFlow<VaultFailure?>(null)
+    // An empty account list is not yet a known readable vault at startup.
+    // This ends with the local probe, independently of any remote restore.
+    val localVaultChecked = MutableStateFlow(false)
+    internal class RecoveryTicket internal constructor(internal val receipt: VaultReceipt)
+    private var recoveryTicket: RecoveryTicket? = null
+
+    suspend fun prepareVaultRecovery(): RecoveryTicket {
+        check(vaultUnavailable.value != null && !mailBusy())
+        if (vaultUnavailable.value == VaultFailure.COMMIT_UNCERTAIN)
+            throw VaultUnavailable(VaultFailure.COMMIT_UNCERTAIN)
+        val receipt = withContext(MailEngine.worker) { vault.receipt() }
+        return RecoveryTicket(receipt).also { recoveryTicket = it }
+    }
+    fun retireVaultRecovery(ticket: RecoveryTicket?) {
+        if (ticket != null && recoveryTicket === ticket) recoveryTicket = null
+    }
+
+    private suspend fun credentialOperation(allowRecovery: Boolean = false, work: () -> List<JSONObject>) {
+        if (!allowRecovery) vaultUnavailable.value?.let { throw VaultUnavailable(it) }
         check(!mailBusy())
+        initialRestoreJob?.cancel()
+        initialRestoreRetry.retire()
         beginOperation(OperationKind.MUTATION)
         try {
             withContext(NonCancellable) {
@@ -97,6 +122,9 @@ internal class MailModel @JvmOverloads constructor(
                 active = active?.let { old -> next.firstOrNull { owner(it) == owner(old) } }
                 update(next)
             }
+        } catch (failure: VaultUnavailable) {
+            vaultUnavailable.value = failure.failure
+            throw failure
         } finally { finishOperation() }
     }
 
@@ -109,12 +137,14 @@ internal class MailModel @JvmOverloads constructor(
     private var reviewedCredentialSeed:MySyncPassPolicy.Identity?=null
 
     suspend fun discoverMySyncReview():MySyncPassPolicy.Identity = withContext(MailEngine.worker) {
+        vaultUnavailable.value?.let { throw VaultUnavailable(it) }
         reviewedCredentialSeed=null
         val context=getApplication<Application>()
         AndroidCenteralProvider(context,AndroidCenteralProvider.currentSigner(context)).passIdentity()
     }
 
     suspend fun confirmMySyncReview(reviewed:MySyncPassPolicy.Identity) = withContext(MailEngine.worker) {
+        vaultUnavailable.value?.let { throw VaultUnavailable(it) }
         reviewedCredentialSeed=null
         val context=getApplication<Application>()
         val actual=AndroidCenteralProvider(context,reviewed.signer).passIdentity()
@@ -249,6 +279,119 @@ internal class MailModel @JvmOverloads constructor(
     private fun automaticSyncSettings(local: List<JSONObject>): Credentials.SyncSettings? =
         vault.syncSettings()?.takeIf{it.local.isNotEmpty()}
 
+    /** Genuinely empty readable first installation only. A failed/archived
+     * original vault, pending sign-in or pre-existing binding is never
+     * interpreted as a new owner or silently overwritten. */
+    private fun initialRestoreEligible(context: Application): Boolean =
+        vaultUnavailable.value == null && !context.noBackupFilesDir.resolve("pending-microsoft").exists() &&
+            context.checkSelfPermission(AndroidCenteralProvider.PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    // Local admission is worker-confined; never retain a remote read under the
+    // native worker when the caller is ordinary first-install startup.
+    private fun initialRestoreReceipt(local: List<JSONObject>): VaultReceipt? {
+        if (local.isNotEmpty() || vaultUnavailable.value != null || vault.hasRecoveryArchive()) return null
+        val before = vault.receipt()
+        if (before.sync != null || before.pending) return null
+        return before.takeIf { initialRestoreEligible(getApplication<Application>()) }
+    }
+
+    private fun initialRestoreProvider(context: Application): AndroidCenteralProvider {
+        val signer = AndroidCenteralProvider.currentSigner(context)
+        centeralRequire(signer == AutomaticCredentialRestore.SUITE_SIGNER, CenteralFailureKind.Permission)
+        return AndroidCenteralProvider(context, signer)
+    }
+
+    private fun readInitialRestore(provider: AndroidCenteralProvider) =
+        AutomaticCredentialRestore.read(provider::passIdentity, provider::registerCredentials,
+            provider::credentialDevices, provider::readCredentials)
+
+    private fun automaticInitialRestore(local: List<JSONObject>): List<JSONObject>? {
+        val before = initialRestoreReceipt(local) ?: return null
+        val context = getApplication<Application>()
+        val provider = initialRestoreProvider(context)
+        val read = readInitialRestore(provider) ?: return null
+        AutomaticCredentialRestore.commit(vault, before, read, provider::passIdentity) { initialRestoreEligible(context) }
+        app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(context,read.accounts)
+        return read.accounts
+    }
+
+    // Only this exact model owns the first-install read. The provider can be
+    // unavailable or slow without preventing local navigation/backup import.
+    private var initialRestoreJob: Job? = null
+    private val initialRestoreRetry = InitialCredentialForegroundRetry()
+
+    /** Called by the actual Activity onResume, not a scheduled poll. */
+    internal fun initialCredentialForegroundResume() {
+        initialRestoreRetry.resume(started && !mailBusy() && !credentialImportPending && !polling &&
+            records.isEmpty() && vaultUnavailable.value == null && initialRestoreJob?.isActive != true &&
+            route != "add-account" && route != "settings-add-account")?.let { launchInitialRestore(expectedReceipt = it) }
+    }
+
+    internal fun launchInitialRestore(expectedReceipt: VaultReceipt? = null,
+        readCandidate: (() -> Pair<AutomaticCredentialRestore.Read, MySyncPassPolicy.Identity>?)? = null): Job? {
+        initialRestoreJob?.takeIf { it.isActive }?.let { return it }
+        if (mailBusy() || records.isNotEmpty()) return null
+        initialRestoreRetry.retire()
+        initialRestoreJob = viewModelScope.launch {
+            val context = getApplication<Application>()
+            var attemptedReceipt: VaultReceipt? = null
+            try {
+                val before = withContext(MailEngine.worker) { initialRestoreReceipt(vault.accounts()) } ?: return@launch
+                if (expectedReceipt != null && before != expectedReceipt) return@launch
+                attemptedReceipt = before
+                val candidate = AutomaticCredentialRestore.readOnProviderLane {
+                    if (readCandidate != null) readCandidate() else {
+                        val provider = initialRestoreProvider(context)
+                        val read = readInitialRestore(provider) ?: return@readOnProviderLane null
+                        // Same exact provider identity, checked after the body read.
+                        val identity = provider.passIdentity()
+                        centeralRequire(identity == read.owner, CenteralFailureKind.OwnerChanged)
+                        read to identity
+                    }
+                } ?: return@launch
+                // No foreground busy during remote reads. Reserve only the
+                // short local durable transaction, after checking current UI
+                // ownership. An intervening local action wins without waiting.
+                if (mailBusy() || credentialImportPending || polling || records.isNotEmpty() ||
+                    route == "add-account" || route == "settings-add-account") return@launch
+                beginOperation(OperationKind.MUTATION)
+                try {
+                    withContext(NonCancellable) {
+                        withContext(MailEngine.worker) {
+                            AutomaticCredentialRestore.commit(vault, before, candidate.first, { candidate.second }) {
+                                initialRestoreEligible(context)
+                            }
+                            app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(context,candidate.first.accounts)
+                        }
+                        update(candidate.first.accounts)
+                    }
+                    withContext(MailEngine.worker) { recordCredentialSyncFailure(null) }
+                } finally { finishOperation() }
+                if (canRestoreInbox() && !mailBusy() && !navigationPending) unified()
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: VaultUnavailable) { reportStartupVaultFailure(failure) }
+            catch (failure: Exception) {
+                try {
+                    withContext(MailEngine.worker) {
+                        // An interrupted/superseded attempt cannot replace a newer
+                        // local account or explicit connection status.
+                        if (vaultUnavailable.value == null && vault.accounts().isEmpty() && vault.syncSettings() == null)
+                            recordCredentialSyncFailure(failure)
+                    }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (localFailure: VaultUnavailable) { reportStartupVaultFailure(localFailure) }
+                catch (_: Exception) { error("Could not check saved accounts before recording MySync credential status.") }
+                // A future real foreground resume can retry only a typed
+                // unavailable initial read. No immediate repeat, pending
+                // timer, background loop or durable binding is created.
+                if (credentialFailureKind(failure) == CenteralFailureKind.Unavailable && records.isEmpty() &&
+                    vaultUnavailable.value == null) attemptedReceipt?.let(initialRestoreRetry::unavailable)
+                android.util.Log.w("MyMail", "MySync credential sync pending: ${credentialFailureKind(failure)}")
+            }
+        }
+        return initialRestoreJob
+    }
+
     suspend fun exportCredentials(uri: android.net.Uri, passphrase: String? = null) = withContext(MailEngine.worker) {
         val entries = vault.accounts().filter { it.has("password") || it.has("refresh") }
         val document = JSONObject().put("format", "bettermail-credentials").put("version", 1)
@@ -258,22 +401,119 @@ internal class MailModel @JvmOverloads constructor(
         getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(output) }
     }
 
-    suspend fun importCredentials(uri: android.net.Uri, passphrase: String? = null) = credentialOperation {
-        val input = getApplication<Application>().contentResolver.openInputStream(uri)!!.use {
-            val out = java.io.ByteArrayOutputStream()
-            val buffer = ByteArray(8192)
-            while (out.size() <= 256 * 1024 + 49) {
-                val n = it.read(buffer)
-                if (n < 0) break
-                out.write(buffer, 0, n)
+    private var credentialImportPending = false
+    private suspend fun admitCredentialImport(allowRecovery: Boolean = false, work: () -> List<JSONObject>) {
+        if (credentialImportPending) throw CredentialImportFailure(CredentialImportStage.BUSY)
+        credentialImportPending = true
+        try {
+            val admitted = withTimeoutOrNull(30_000) {
+                while (mailBusy()) combine(busy, localDraftBusy) { a, b -> !a && !b }.first { it }
+                true
+            } ?: false
+            if (!admitted || mailBusy()) throw CredentialImportFailure(CredentialImportStage.BUSY)
+            credentialOperation(allowRecovery, work)
+        } finally { credentialImportPending = false }
+    }
+
+    suspend fun importCredentials(uri: android.net.Uri, passphrase: String? = null,
+                                  ticket: RecoveryTicket? = null): PortableImportSummary {
+        val admitted = ticket != null && recoveryTicket === ticket
+        if (admitted) recoveryTicket = null
+        if (ticket != null && !admitted) throw CredentialImportFailure(CredentialImportStage.EXPIRED_RECOVERY)
+        var summary = PortableImportSummary(0, 0, 0)
+        admitCredentialImport(allowRecovery = admitted) {
+        val input = credentialImportStage(CredentialImportStage.READ) {
+            checkNotNull(getApplication<Application>().contentResolver.openInputStream(uri)).use {
+                val limit = 256 * 1024 + 49
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                while (out.size() <= limit) {
+                    val n = it.read(buffer, 0, minOf(buffer.size, limit + 1 - out.size()))
+                    if (n < 0) break
+                    check(n > 0)
+                    out.write(buffer, 0, n)
+                }
+                require(out.size() <= limit)
+                out.toByteArray()
             }
-            out.toByteArray()
         }
-        val bytes = if (passphrase == null) input else CredentialFileCrypto.decrypt(input, passphrase)
-        val next = CredentialSnapshot.importFile(bytes, vault.accounts())
-        commitAccountsOnWorker(next)
-        app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(getApplication<Application>(), next)
-        next
+        val bytes = if (passphrase == null) input else credentialImportStage(CredentialImportStage.DECRYPT) {
+            CredentialFileCrypto.decrypt(input, passphrase)
+        }
+        try {
+            if (admitted) {
+                val readable = vault.readableAccountsForRecovery()
+                val recovered = credentialImportStage(CredentialImportStage.FORMAT) { CredentialSnapshot.importAbsent(bytes, readable) }
+                if (recovered.added + recovered.same + recovered.conflicts == 0)
+                    throw CredentialImportFailure(CredentialImportStage.FORMAT)
+                vault.recover(requireNotNull(ticket).receipt, recovered.accounts)
+                app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(getApplication<Application>(), recovered.accounts)
+                summary = PortableImportSummary(recovered.added, recovered.same, recovered.conflicts, archivedOriginal = true)
+                return@admitCredentialImport recovered.accounts
+            }
+            val local = vault.accounts()
+            vault.syncSettings() // Never import into an otherwise unreadable credential store.
+            val recovered = credentialImportStage(CredentialImportStage.FORMAT) { CredentialSnapshot.importAbsent(bytes, local) }
+            val next = recovered.accounts
+            summary = PortableImportSummary(recovered.added, recovered.same, recovered.conflicts)
+            if (recovered.added > 0) {
+                commitAccountsOnWorker(next)
+                app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(getApplication<Application>(), next)
+            }
+            next
+        } finally { bytes.fill(0); input.fill(0) }
+        }
+        if (summary.archivedOriginal) vaultUnavailable.value = null
+        return summary
+    }
+
+    data class PortableImportSummary(val added: Int, val same: Int, val conflicts: Int,
+                                     val archivedOriginal: Boolean = false)
+    data class BridgeImportSummary(val added: Int, val same: Int, val conflicts: Int,
+                                   val retained: Int, val archivedOriginal: Boolean)
+    /** Exceptional, one-time package handoff. The old app's explicit consent
+     * is separate from the new owner's exact unreadable-vault ticket. */
+    suspend fun importRecoveredCredentials(sealed: CredentialRecovery.Sealed, key: java.security.PrivateKey,
+                                             challenge: ByteArray, started: Long,
+                                             ticket: RecoveryTicket? = null): BridgeImportSummary {
+        val admitted = ticket != null && recoveryTicket === ticket
+        if (admitted) recoveryTicket = null
+        if (ticket != null && !admitted) throw CredentialImportFailure(CredentialImportStage.EXPIRED_RECOVERY)
+        var summary = BridgeImportSummary(0, 0, 0, 0, false)
+        fun requireLive() {
+            if (android.os.SystemClock.elapsedRealtime() - started !in 0..CredentialRecovery.SESSION_MS ||
+                !CredentialRecovery.trusted(getApplication<Application>(), CredentialRecovery.OLD))
+                throw CredentialImportFailure(CredentialImportStage.EXPIRED_RECOVERY)
+        }
+        admitCredentialImport(allowRecovery = admitted) {
+            requireLive()
+            val bytes = credentialImportStage(CredentialImportStage.DECRYPT) { CredentialRecovery.open(sealed, key, challenge) }
+            try {
+                if (admitted) {
+                    val recovered = CredentialRecovery.restoreUnreadable(bytes, vault, requireNotNull(ticket).receipt, ::requireLive)
+                    app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(getApplication<Application>(), recovered.accounts)
+                    summary = BridgeImportSummary(recovered.added, recovered.same, recovered.conflicts, recovered.retained, true)
+                    return@admitCredentialImport recovered.accounts
+                }
+                val local = vault.accounts()
+                val settings = vault.syncSettings()
+                val recovered = credentialImportStage(CredentialImportStage.FORMAT) {
+                    CredentialSnapshot.recoverAbsent(bytes, local)
+                }
+                requireLive()
+                summary = BridgeImportSummary(recovered.added, recovered.same, recovered.conflicts, recovered.retained, false)
+                if (recovered.added > 0) {
+                    // No immediate provider publish or seed. Keep the existing
+                    // bound owner's pending revisions, if one already exists.
+                    settings?.pending?.addAll(CredentialSnapshot.changed(local, recovered.accounts))
+                    vault.save(recovered.accounts, settings)
+                    app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(getApplication<Application>(), recovered.accounts)
+                }
+                recovered.accounts
+            } finally { bytes.fill(0) }
+        }
+        if (summary.archivedOriginal) vaultUnavailable.value = null
+        return summary
     }
 
     suspend fun importCredentialsFromCenteral(approvedSigner: String) = credentialOperation {
@@ -285,7 +525,7 @@ internal class MailModel @JvmOverloads constructor(
 
     suspend fun synchronizeCredentials() = credentialOperation {
         val local = vault.accounts()
-        val settings=vault.syncSettings() ?: return@credentialOperation local
+        val settings=vault.syncSettings() ?: return@credentialOperation automaticInitialRestore(local) ?: local
         centeralRequire(settings.local.isNotEmpty(),CenteralFailureKind.OwnerChanged)
         syncOnWorker(settings, local, publish = true, register = true, includeLocal = true)
     }
@@ -303,9 +543,10 @@ internal class MailModel @JvmOverloads constructor(
                     delay(250)
                     continue
                 }
-                val failure = runCatching { synchronizeCredentials() }.exceptionOrNull()
-                if (failure == null) return@launch
-                recordCredentialSyncFailure(failure)
+                val failure = try { synchronizeCredentials(); return@launch }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (failure: Exception) { failure }
+                withContext(MailEngine.worker) { recordCredentialSyncFailure(failure) }
                 val kind = credentialFailureKind(failure)
                 if (kind != CenteralFailureKind.Unavailable) return@launch
                 android.util.Log.w("MyMail", "MySync credential sync pending: $kind")
@@ -1386,10 +1627,37 @@ internal class MailModel @JvmOverloads constructor(
         return true
     }
 
+    // The vault is independent of the native mail engine. An unavailable
+    // engine must not hide its typed recovery route or mistake opaque data
+    // for an empty first installation.
+    private fun startupVault(): List<JSONObject> = vault.accounts().also { vault.syncSettings() }
+
+    private fun reportStartupVaultFailure(failure: Throwable) {
+        if (failure is VaultUnavailable) {
+            vaultUnavailable.value = failure.failure
+            error(failure.failure.notice + " Restore a credential backup in Settings.")
+        } else error("Could not initialize mail storage.")
+    }
+
+    private fun localStartupVaultFailed(failure: Throwable) {
+        reportStartupVaultFailure(if (failure is VaultUnavailable) failure else VaultUnavailable(VaultFailure.STORAGE))
+        localVaultChecked.value = true
+    }
+
     fun start(link: String?) {
         if (started) return
         started = true
-        if (!MailEngine.available) return error("Mail engine unavailable. Install the build for this device.")
+        if (!MailEngine.available) {
+            viewModelScope.launch {
+                try {
+                    withContext(MailEngine.worker) { startupVault() }
+                    localVaultChecked.value = true
+                    error("Mail engine unavailable. Install the build for this device.")
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (failure: Exception) { localStartupVaultFailed(failure) }
+            }
+            return
+        }
         if (link != null) links.addLast(link)
         viewModelScope.launch {
             beginOperation(OperationKind.NAVIGATION)
@@ -1398,18 +1666,22 @@ internal class MailModel @JvmOverloads constructor(
             var retryCredentialSync = false
             var displayed: List<String>? = null
             try {
-                runCatching { withContext(MailEngine.worker) { vault.accounts().let { local ->
-                if (link == null) withContext(Dispatchers.Main.immediate) {
-                    if (restoreCachedInbox(local)) displayed = accounts.value
+                runCatching { withContext(MailEngine.worker) { startupVault().let { local ->
+                // Finish only the short local credential probe before any
+                // provider I/O. Existing worker/route ownership is unchanged.
+                withContext(Dispatchers.Main.immediate) {
+                    localVaultChecked.value = true
+                    if (link == null && restoreCachedInbox(local)) displayed = accounts.value
                 }
                 val current = try {
                     automaticSyncSettings(local)?.let { settings ->
                         syncOnWorker(settings, local, publish = true, register = true, includeLocal = true)
-                    }
+                    } ?: if (link != null) automaticInitialRestore(local) else null
                 } catch (cancelled: CancellationException) { throw cancelled }
+                catch (failure: VaultUnavailable) { throw failure }
                 catch (failure: Exception) {
                     val kind=credentialFailureKind(failure)
-                    retryCredentialSync=kind==CenteralFailureKind.Unavailable
+                    retryCredentialSync=kind==CenteralFailureKind.Unavailable && vault.syncSettings() != null
                     recordCredentialSyncFailure(failure)
                     android.util.Log.w("MyMail", "MySync credential sync pending: $kind")
                     null
@@ -1426,7 +1698,11 @@ internal class MailModel @JvmOverloads constructor(
                 updated
             } } }
                     .onSuccess { update(it) }
-                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; error("Could not unlock saved accounts") }
+                    .onFailure {
+                        if (it is kotlinx.coroutines.CancellationException) throw it
+                        if (!localVaultChecked.value) localStartupVaultFailed(it) else reportStartupVaultFailure(it)
+                        return@launch
+                    }
                 ready = records.indexOfFirst { !it.has("pending") }
                 if (ready < 0 || link != null) cache()
                 prepared = true
@@ -1436,10 +1712,12 @@ internal class MailModel @JvmOverloads constructor(
             if (prepared && link == null && ready >= 0 && displayed != accounts.value && canRestoreInbox()) unified()
             drainNavigation()
             if (retryCredentialSync) scheduleCredentialSyncRetry()
+            if (prepared && link == null && records.isEmpty()) launchInitialRestore()
         }
     }
 
     private fun update(items: List<JSONObject>) {
+        if (items.isNotEmpty()) initialRestoreRetry.retire()
         val selectedSettings = settingsOwnerAt(settingsIndex)
         records = items
         if (settingsIndex >= 0) selectSettingsAccount(selectedSettings)
@@ -1451,12 +1729,14 @@ internal class MailModel @JvmOverloads constructor(
     }
 
     fun signIn(index: Int) {
+        vaultUnavailable.value?.let { error(it.notice); return }
         val item = records.getOrNull(index) ?: return
         if (item.has("pending")) send("oauth", identity(item).put("provider", item.getString("pending")))
         else send("cache", item)
     }
 
     fun forget(index: Int) {
+        vaultUnavailable.value?.let { error(it.notice); return }
         if (mailBusy()) { conflict(); return }
         val record = records.getOrNull(index) ?: return
         val remaining = records.filterIndexed { i, _ -> i != index }
@@ -1698,6 +1978,7 @@ internal class MailModel @JvmOverloads constructor(
     }
 
     fun send(action: String, id: Any? = null, path: String? = null, changes: JSONObject? = null, origin: JSONObject? = null) {
+        vaultUnavailable.value?.let { error(it.notice); return }
         if (action == "refresh" && navigationPending) return requestRefresh()
         if (action == "read" || action == "star" || action == "seen") {
             val view = origin ?: page.value

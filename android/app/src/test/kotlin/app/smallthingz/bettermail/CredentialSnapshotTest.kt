@@ -48,7 +48,7 @@ class CredentialSnapshotTest {
         val local = listOf(row("a","saved"))
         for (bad in listOf(file(row("a","new").put("password", JSONObject.NULL)),
             file(row("a","one"), row("a","two")), file(row("a","x").put("pending","invalid")))) {
-            assertThrows(IllegalArgumentException::class.java) { CredentialSnapshot.importFile(bad, local) }
+            assertThrows(IllegalArgumentException::class.java) { CredentialSnapshot.importAbsent(bad, local) }
         }
         assertEquals("saved", local.single().getString("password"))
     }

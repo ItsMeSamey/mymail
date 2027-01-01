@@ -6,7 +6,9 @@
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS"/>
     <!-- Optional explicit paired-device sync. No runtime request on app start. -->
     <uses-permission android:name="app.itsmesamey.mysync.permission.OWN_DATA"/>
+    <uses-permission android:name="app.smallthingz.bettermail.permission.RECOVER_CREDENTIALS_V1"/>
     <queries>
+        <package android:name="app.smallthingz.bettermail"/>
         <package android:name="app.itsmesamey.mysync"/>
         <provider android:authorities="app.itsmesamey.mysync.ipc"/>
     </queries>

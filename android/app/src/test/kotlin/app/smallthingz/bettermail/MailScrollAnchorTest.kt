@@ -861,7 +861,28 @@ class MailScrollAnchorTest {
         assertTrue(views(owner.window.decorView).filterIsInstance<NativeSettingsRow>()
             .single { it.isShown && it.titleView.text.toString() == "Message preview" }.performClick())
         draw()
-        pick("3 lines")
+        val settingsMenu = android.view.inspector.WindowInspector.getGlobalWindowViews()
+            .filterIsInstance<smallthingz.ui.components.NativePopupMenu<*>>().single { it.isAttachedToWindow }
+        val leaf = views(settingsMenu).filterIsInstance<ParagraphView>()
+            .single { it.getText() == "3 lines" && it.parent?.javaClass?.simpleName == "NativeMenuRowView" }
+        val windowRoot = ReflectionHelpers.callInstanceMethod<Any>(owner.window.decorView, "getViewRootImpl")
+        val focus = org.robolectric.shadow.api.Shadow.extract<org.robolectric.shadows.ShadowViewRootImpl>(windowRoot)
+        focus.callWindowFocusChanged(false)
+        settingsMenu.dispatchWindowFocusChanged(true)
+        val origin=IntArray(2).also(settingsMenu::getLocationOnScreen)
+        val point=IntArray(2).also(leaf::getLocationOnScreen)
+        val x=point[0]-origin[0]+leaf.width/2f
+        val y=point[1]-origin[1]+leaf.height/2f
+        val at=android.os.SystemClock.uptimeMillis()
+        for (action in intArrayOf(android.view.MotionEvent.ACTION_DOWN,android.view.MotionEvent.ACTION_UP)) {
+            val event=android.view.MotionEvent.obtain(at,android.os.SystemClock.uptimeMillis(),action,x,y,0).apply {
+                source=android.view.InputDevice.SOURCE_TOUCHSCREEN
+            }
+            try { assertTrue(settingsMenu.dispatchTouchEvent(event)) } finally { event.recycle() }
+        }
+        assertEquals(2, owner.mailSettings.previewLines)
+        focus.callWindowFocusChanged(true)
+        repeat(12) { settle() }
         assertEquals(3, owner.mailSettings.previewLines)
         owner.onBackPressedDispatcher.onBackPressed()
         draw()

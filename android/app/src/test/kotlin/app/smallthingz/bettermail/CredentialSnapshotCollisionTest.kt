@@ -43,11 +43,13 @@ class CredentialSnapshotCollisionTest {
         denied{CredentialSnapshot(listOf(b,a))}
         denied{CredentialSnapshot(listOf(file(row(),removed=listOf(removed("MAIL.INVALID","alice",2)))))}
     }
-    @Test fun localImportAndMergeAliasFailBeforeAdoption(){
+    @Test fun localImportPreservesAliasAndSyncStillRejectsAmbiguousOwner(){
         val local=listOf(row("MAIL.INVALID","alice","fixture-local"))
         val saved=local.single().toString()
         val remote=file(row(value="fixture-remote"))
-        denied{CredentialSnapshot.importFile(remote,local)}
+        val result=CredentialSnapshot.importAbsent(remote,local)
+        assertEquals(0,result.added);assertEquals(1,result.conflicts)
+        assertEquals(local,result.accounts)
         denied{CredentialSnapshot(listOf(remote)).merge(local)}
         denied{CredentialSnapshot(listOf(remote)).missing(local)}
         assertEquals(saved,local.single().toString())

@@ -179,11 +179,91 @@ internal class CredentialSnapshot(snapshots: List<ByteArray>) {
             return accounts
         }
 
-        fun importFile(bytes: ByteArray, local: List<JSONObject>): List<JSONObject> {
-            val parsed = parse(document(bytes))
-            compatibleOwners(uniqueLocal(local) + parsed.map(::id))
-            val imported = parsed.onEach { it.remove(REV) }.associateBy(::id).toMutableMap()
-            return local.map { imported.remove(id(it)) ?: it } + imported.values
+        data class PortableImport(val accounts: List<JSONObject>, val added: Int, val same: Int,
+                                  val conflicts: Int)
+
+        /** Portable files are strict UTF-8 JSON, independent of app package.
+         * Reject ambiguous duplicate keys and non-JSON syntax before mapping
+         * original provider fields through the existing validated schema. */
+        private fun portableDocument(bytes: ByteArray): JSONObject {
+            require(bytes.size <= 256 * 1024)
+            val text = bytes.decodeToString(throwOnInvalidSequence = true)
+            android.util.JsonReader(java.io.StringReader(text)).use { reader ->
+                reader.isLenient = false
+                fun value(depth: Int) {
+                    require(depth <= 64)
+                    when (reader.peek()) {
+                        android.util.JsonToken.BEGIN_OBJECT -> {
+                            reader.beginObject()
+                            val fields = HashSet<String>()
+                            while (reader.hasNext()) {
+                                require(fields.add(reader.nextName()))
+                                value(depth + 1)
+                            }
+                            reader.endObject()
+                        }
+                        android.util.JsonToken.BEGIN_ARRAY -> {
+                            reader.beginArray()
+                            while (reader.hasNext()) value(depth + 1)
+                            reader.endArray()
+                        }
+                        android.util.JsonToken.STRING, android.util.JsonToken.NUMBER -> reader.nextString()
+                        android.util.JsonToken.BOOLEAN -> reader.nextBoolean()
+                        android.util.JsonToken.NULL -> reader.nextNull()
+                        else -> error("Invalid credential JSON")
+                    }
+                }
+                value(0)
+                require(reader.peek() == android.util.JsonToken.END_DOCUMENT)
+            }
+            return document(bytes)
         }
+
+        /** Portable restore never replaces any existing local owner. */
+        fun importAbsent(bytes: ByteArray, local: List<JSONObject>): PortableImport {
+            return mergePortable(portableDocument(bytes), local)
+        }
+
+        data class Recovery(val accounts: List<JSONObject>, val added: Int, val same: Int,
+                            val conflicts: Int, val retained: Int)
+        fun recoverAbsent(bytes: ByteArray, local: List<JSONObject>): Recovery {
+            val doc = portableDocument(bytes)
+            val retained = when (val count = doc.opt("recoveryRetained")) {
+                null -> 0
+                is Int -> count.also { require(it in 0..64) }
+                else -> error("Invalid retained account count")
+            }
+            val merged = mergePortable(doc, local)
+            return Recovery(merged.accounts, merged.added, merged.same, merged.conflicts, retained)
+        }
+
+        private fun mergePortable(doc: JSONObject, local: List<JSONObject>): PortableImport {
+            val parsed = parse(doc)
+            val existing = uniqueLocal(local).map(::nativeOwner).zip(local).toMap()
+            var same = 0
+            var conflicts = 0
+            val added = parsed.mapNotNull { row ->
+                row.remove(REV)
+                val current = existing[nativeOwner(id(row))]
+                if (current == null) row
+                else {
+                    if (sameJson(current, row)) same++ else conflicts++
+                    null
+                }
+            }
+            return PortableImport(local + added, added.size, same, conflicts)
+        }
+
+        private fun sameJson(a: Any?, b: Any?): Boolean = when {
+            a is JSONObject && b is JSONObject -> {
+                val keys = a.keys().asSequence().toSet()
+                keys == b.keys().asSequence().toSet() && keys.all { sameJson(a.opt(it), b.opt(it)) }
+            }
+            a is JSONArray && b is JSONArray -> a.length() == b.length() &&
+                (0 until a.length()).all { sameJson(a.opt(it), b.opt(it)) }
+            else -> a == b
+        }
+
+
     }
 }

@@ -1,5 +1,9 @@
 package app.smallthingz.bettermail
 
+import kotlinx.coroutines.launch
+
+import android.app.Application
+
 import android.animation.ValueAnimator
 import android.database.DataSetObserver
 import android.os.Looper
@@ -30,6 +34,211 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w360dp-h640dp-mdpi")
 class MailPresentationLifecycleTest {
+    @Test fun unreadableVaultStartupKeepsPersistentRestoreActionAndOpaqueOriginal() {
+        val app=RuntimeEnvironment.getApplication()
+        val prefs=app.getSharedPreferences("bettermail.accounts",0)
+        val opaque=android.util.Base64.encodeToString(ByteArray(32){(it+1).toByte()},android.util.Base64.NO_WRAP)
+        assertTrue(prefs.edit().putString("vault",opaque).commit())
+        val archive=app.noBackupFilesDir.resolve("credential-vault-recovery")
+        assertFalse(archive.exists())
+        try {
+            mounted(accessibility = true) { owner ->
+                assertMountedApplication(owner,app)
+                val deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
+                while(owner.model.vaultUnavailable.value==null && System.nanoTime()<deadline) {
+                    settle()
+                    Thread.yield()
+                }
+                val failure=checkNotNull(owner.model.vaultUnavailable.value)
+                assertTrue(owner.model.localVaultChecked.value)
+                assertTrue(failure in listOf(VaultFailure.MISSING_KEY,VaultFailure.INVALID_KEY,VaultFailure.BAD_CIPHER))
+                layout(owner)
+                val shown=views(owner.window.decorView).filter{it.isShown}.toList()
+                assertTrue(shown.filterIsInstance<smallthingz.ui.components.NativeText>()
+                    .any{it.text.toString()==failure.notice})
+                // Verify the actual rendered native empty-state button by its
+                // accessibility label, not a source string or a mocked click.
+                val buttons=shown.filterIsInstance<smallthingz.ui.components.NativeMaterialButtonView>()
+                val restore=buttons.singleOrNull {
+                    val node=it.createAccessibilityNodeInfo()
+                    node?.text?.toString()=="Restore backup" || node?.contentDescription?.toString()=="Restore backup"
+                }
+                println("synthetic recovery public button facts: "+buttons.joinToString(transform=::publicButtonFacts))
+                assertNotNull("visible native buttons: "+buttons.joinToString(transform=::publicButtonFacts),restore)
+                val actualRestore=checkNotNull(restore)
+                assertTrue(actualRestore.isEnabled)
+                val semantic=checkNotNull(actualRestore.createAccessibilityNodeInfo())
+                assertEquals("android.widget.Button",semantic.className.toString())
+                assertTrue(semantic.isEnabled && semantic.isVisibleToUser && semantic.isClickable)
+                assertTrue(semantic.actionList.any{it.id==android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK})
+                assertFalse(shown.filterIsInstance<smallthingz.ui.components.NativeMaterialButtonView>().any {
+                    val node=it.createAccessibilityNodeInfo()
+                    node?.text?.toString()=="Add account" || node?.contentDescription?.toString()=="Add account"
+                })
+                assertTrue(owner.model.accounts.value.isEmpty())
+                assertEquals(opaque,prefs.getString("vault",null))
+                assertFalse(archive.exists())
+                // Exercise the exposed native accessibility action, not the
+                // hidden label or structural view. The recovery consent must
+                // open, but do not confirm or mutate any credential data.
+                assertTrue(actualRestore.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK,null))
+                val dialog=checkNotNull(org.robolectric.shadows.ShadowDialog.getLatestDialog())
+                try {
+                    repeat(3){settle()}
+                    assertTrue(dialog.isShowing)
+                    val decor=checkNotNull(dialog.window).decorView
+                    assertTrue(views(decor).filterIsInstance<smallthingz.ui.components.NativeMaterialButtonView>()
+                        .any{it.label.getText()=="Choose backup"})
+                } finally { dialog.dismiss();settle() }
+                assertEquals(opaque,prefs.getString("vault",null))
+                assertFalse(archive.exists())
+            }
+        } finally { prefs.edit().remove("vault").commit() }
+    }
+
+    @Test fun accountActionDoesNotFlashWhileActualLocalVaultProbeIsPending() {
+        val app=RuntimeEnvironment.getApplication()
+        val entered=java.util.concurrent.CountDownLatch(1)
+        val release=java.util.concurrent.CountDownLatch(1)
+        val held=kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+            kotlinx.coroutines.withContext(MailEngine.worker) { entered.countDown();check(release.await(10,java.util.concurrent.TimeUnit.SECONDS)) }
+        }
+        try {
+            assertTrue(entered.await(2,java.util.concurrent.TimeUnit.SECONDS))
+            mounted(accessibility = true) { owner ->
+                assertMountedApplication(owner,app)
+                assertFalse(owner.model.localVaultChecked.value)
+                fun visibleAccountAction(name:String)=views(owner.window.decorView).filterIsInstance<smallthingz.ui.components.NativeMaterialButtonView>().any {
+                    it.isShown && it.createAccessibilityNodeInfo()?.contentDescription?.toString()==name
+                }
+                assertFalse(visibleAccountAction("Add account"));assertFalse(visibleAccountAction("Restore backup"))
+                assertFalse(views(owner.window.decorView).filterIsInstance<smallthingz.ui.components.NativeMaterialButtonView>()
+                    .any{it.isShown&&it.label.getText() in listOf("Add account","Restore backup")})
+                assertTrue(views(owner.window.decorView).any{it.isShown&&it.contentDescription=="Checking saved accounts"})
+                release.countDown()
+                val deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
+                while(!owner.model.localVaultChecked.value&&System.nanoTime()<deadline){settle();Thread.yield()}
+                assertTrue(owner.model.localVaultChecked.value);layout(owner)
+                assertNull(owner.model.vaultUnavailable.value)
+                val buttons=views(owner.window.decorView).filterIsInstance<smallthingz.ui.components.NativeMaterialButtonView>().filter{it.isShown}.toList()
+                println("synthetic checked public button facts: "+buttons.joinToString(transform=::publicButtonFacts))
+                assertTrue("checked native buttons: "+buttons.joinToString(transform=::publicButtonFacts),visibleAccountAction("Add account"))
+                assertFalse(views(owner.window.decorView).any{it.isShown&&it.contentDescription=="Checking saved accounts"})
+            }
+        } finally { release.countDown();kotlinx.coroutines.runBlocking { held.join() } }
+    }
+
+    @Test fun unavailableInitialRestoreLeavesMountedAddAccountActionResponsive() = mounted { owner ->
+        val app=RuntimeEnvironment.getApplication()
+        val permission=AndroidCenteralProvider.PERMISSION
+        val hadPermission=app.checkSelfPermission(permission)==android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!hadPermission) shadowOf(app).grantPermissions(permission)
+        val entered=java.util.concurrent.CountDownLatch(1)
+        val release=java.util.concurrent.CountDownLatch(1)
+        val calls=java.util.concurrent.atomic.AtomicInteger()
+        val actual=java.util.concurrent.atomic.AtomicReference<com.smallthingz.mysync.client.Result<*>?>()
+        fun await(predicate:()->Boolean) {
+            val deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
+            while(!predicate() && System.nanoTime()<deadline) { settle(); Thread.yield() }
+            assertTrue(predicate())
+        }
+        val prefs=app.getSharedPreferences("bettermail.accounts",0)
+        assertFalse(prefs.contains("vault"))
+        try {
+            // The app's real initial-read model method; only its provider
+            // callback is delayed so we can operate the mounted settings.
+            val job=checkNotNull(owner.model.launchInitialRestore {
+                calls.incrementAndGet();entered.countDown()
+                check(release.await(5,java.util.concurrent.TimeUnit.SECONDS))
+                val call=com.smallthingz.mysync.client.MySyncClient.inspect(app,
+                    com.smallthingz.mysync.client.ProviderTrust("app.itsmesamey.mysync",AutomaticCredentialRestore.SUITE_SIGNER),1_000)
+                val result=call.completion.toCompletableFuture().get(5,java.util.concurrent.TimeUnit.SECONDS)
+                actual.set(result)
+                centeralRequire(result == com.smallthingz.mysync.client.Result.Unavailable)
+                throw CenteralFailure(CenteralFailureKind.Unavailable)
+            })
+            await { entered.count==0L }
+            assertSame(job,owner.model.launchInitialRestore { error("duplicate initial restore") })
+            assertFalse(owner.model.busy.value)
+            owner.settings();layout(owner)
+            val row=views(owner.window.decorView).filterIsInstance<NativeSettingsRow>().single {
+                it.isShown && it.titleView.text.toString()=="Add account"
+            }
+            assertTrue(row.isEnabled)
+            assertTrue(row.performClick());layout(owner)
+            assertEquals("settings-add-account",owner.model.route)
+            assertFalse(owner.model.busy.value)
+            assertFalse(job.isCompleted)
+            release.countDown()
+            await { job.isCompleted }
+            assertEquals(1,calls.get())
+            assertEquals(com.smallthingz.mysync.client.Result.Unavailable,actual.get())
+            assertFalse(owner.model.busy.value)
+            assertEquals("settings-add-account",owner.model.route)
+            assertTrue(owner.model.accounts.value.isEmpty())
+            assertFalse(prefs.contains("vault"))
+            assertFalse(app.noBackupFilesDir.resolve("credential-vault-recovery").exists())
+        } finally {
+            release.countDown()
+            if (!hadPermission) shadowOf(app).denyPermissions(permission)
+        }
+    }
+
+    @Test fun realActivityForegroundResumeRetriesPreviouslyUnavailableInitialReadOnce() {
+        val app=RuntimeEnvironment.getApplication()
+        val permission=AndroidCenteralProvider.PERMISSION
+        val hadPermission=app.checkSelfPermission(permission)==android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!hadPermission) shadowOf(app).grantPermissions(permission)
+        val controller=Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        fun await(predicate:()->Boolean) {
+            val deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
+            while(!predicate() && System.nanoTime()<deadline) { settle(); Thread.yield() }
+            assertTrue(predicate())
+        }
+        try {
+            val owner=controller.get();layout(owner)
+            assertMountedApplication(owner,app)
+            assertFalse(MailEngine.available) // host, not a real JNI/phone startup
+            assertNull(field<kotlinx.coroutines.Job?>(owner.model,"initialRestoreJob"))
+            val actual=java.util.concurrent.atomic.AtomicReference<com.smallthingz.mysync.client.Result<*>?>()
+            val first=checkNotNull(owner.model.launchInitialRestore {
+                val call=com.smallthingz.mysync.client.MySyncClient.inspect(app,
+                    com.smallthingz.mysync.client.ProviderTrust("app.itsmesamey.mysync",AutomaticCredentialRestore.SUITE_SIGNER),1_000)
+                val result=call.completion.toCompletableFuture().get(5,java.util.concurrent.TimeUnit.SECONDS)
+                actual.set(result)
+                centeralRequire(result == com.smallthingz.mysync.client.Result.Unavailable)
+                throw CenteralFailure(CenteralFailureKind.Unavailable)
+            })
+            await { first.isCompleted }
+            assertEquals(com.smallthingz.mysync.client.Result.Unavailable,actual.get())
+            assertSame(first,field<kotlinx.coroutines.Job?>(owner.model,"initialRestoreJob"))
+            assertFalse(owner.model.busy.value)
+            assertTrue(owner.model.accounts.value.isEmpty())
+            // Do not allow the first synthetic failure's status to stand in
+            // for evidence that the second real resume reached its provider.
+            val status=app.getSharedPreferences("centeral-sync-status",0)
+            assertEquals("Unavailable",status.getString("failure",null))
+            assertTrue(status.edit().remove("failure").commit())
+            assertFalse(status.contains("failure"))
+            // Actual framework lifecycle on the same retained Activity/model;
+            // no manually calling its observer, no repeating scheduled job.
+            controller.pause().stop().restart().start().resume().visible()
+            layout(owner)
+            val second=checkNotNull(field<kotlinx.coroutines.Job?>(owner.model,"initialRestoreJob"))
+            assertNotSame(first,second)
+            await { second.isCompleted }
+            assertSame(second,field<kotlinx.coroutines.Job?>(owner.model,"initialRestoreJob"))
+            assertEquals("Unavailable",status.getString("failure",null))
+            assertFalse(owner.model.busy.value)
+            assertTrue(owner.model.accounts.value.isEmpty())
+            assertFalse(app.getSharedPreferences("bettermail.accounts",0).contains("vault"))
+            assertFalse(app.noBackupFilesDir.resolve("credential-vault-recovery").exists())
+        } finally {
+            controller.pause().stop().destroy()
+            if (!hadPermission) shadowOf(app).denyPermissions(permission)
+        }
+    }
+
     @Test fun defaultAndSameEffectivePreferencesAreNotWritten() = mounted { owner ->
         val prefs = owner.mailSettings
         val stored = owner.getSharedPreferences("appearance", 0)
@@ -724,14 +933,56 @@ class MailPresentationLifecycleTest {
             .put("rows",rows).apply{if(reading){put("selected",0);put("body","Header\n\n"+(1..120).joinToString("\n"){"Synthetic body $it"})
                 if(rich)put("rich","<p>Header</p><p>Safe reconstructed <a href=\"https://example.invalid\">link</a></p>")}}
     }
-    private fun mounted(test:(MainActivity)->Unit) {
-        RuntimeEnvironment.getApplication().getSharedPreferences("appearance",0).edit().clear().commit()
+    private fun assertMountedApplication(owner:MainActivity,app:Application) {
+        assertSame("Activity vs fixture Application",app,owner.application)
+        assertSame("model vs Activity Application",owner.application,owner.model.getApplication<Application>())
+    }
+    private fun publicButtonFacts(button:smallthingz.ui.components.NativeMaterialButtonView):String {
+        val rect=android.graphics.Rect();val global=button.getGlobalVisibleRect(rect)
+        val location=IntArray(2);button.getLocationOnScreen(location)
+        val ancestors=generateSequence(button as View?){it.parent as? View}.joinToString("/"){
+            "${it.javaClass.simpleName}:alpha=${it.alpha}:importance=${it.importantForAccessibility}:shown=${it.isShown}"
+        }
+        val node=button.createAccessibilityNodeInfo()
+        return "${button.label.getText()}/${button.width}x${button.height}/attached=${button.isAttachedToWindow}/shown=${button.isShown}/window=${button.windowVisibility}/focus=${button.hasWindowFocus()}/global=$global:$rect/screen=${location.toList()}/ancestors=$ancestors/label=${node?.contentDescription}/role=${node?.className}/visible=${node?.isVisibleToUser}"
+    }
+    private fun mounted(accessibility:Boolean=false,test:(MainActivity)->Unit) {
+        val app=RuntimeEnvironment.getApplication()
+        app.getSharedPreferences("appearance",0).edit().clear().commit()
+        val manager=checkNotNull(app.getSystemService(android.view.accessibility.AccessibilityManager::class.java))
+        val shadow=shadowOf(manager);val oldEnabled=manager.isEnabled;val oldExplore=manager.isTouchExplorationEnabled
+        if(accessibility){shadow.setEnabled(true);shadow.setTouchExplorationEnabled(true)}
         val set=ValueAnimator::class.java.getDeclaredMethod("setDurationScale",Float::class.javaPrimitiveType).apply{isAccessible=true}
         val get=ValueAnimator::class.java.getDeclaredMethod("getDurationScale").apply{isAccessible=true}
         val old=get.invoke(null) as Float;set.invoke(null,0f)
         val controller=Robolectric.buildActivity(MainActivity::class.java).setup().visible()
-        try { val owner=controller.get();assertFalse(MailEngine.available);assertTrue(owner.model.accounts.value.isEmpty());layout(owner);test(owner) }
-        finally { controller.pause().stop().destroy();set.invoke(null,old) }
+        try {
+            val owner=controller.get();assertFalse(MailEngine.available);assertTrue(owner.model.accounts.value.isEmpty())
+            if(accessibility){
+                controller.windowFocusChanged(true);layout(owner)
+                val decor=owner.window.decorView
+                assertTrue(manager.isEnabled && manager.isTouchExplorationEnabled)
+                assertTrue(decor.isAttachedToWindow && decor.isShown && decor.hasWindowFocus() && decor.visibility==View.VISIBLE)
+                val before=decor.windowVisibility
+                val rect=android.graphics.Rect();val visible=decor.getGlobalVisibleRect(rect)
+                println("synthetic mounted window before compositor: visibility=$before global=$visible:$rect size=${decor.width}x${decor.height}")
+                // Existing focused MyMail host fixture documents that Robolectric
+                // may leave AttachInfo GONE after normal visible/focus lifecycle
+                // because there is no compositor. Emulate only that missing
+                // framework visibility callback for an actually attached,
+                // focused and shown decor; do not touch the button or delegate.
+                if(before==View.GONE){
+                    val info=org.robolectric.util.ReflectionHelpers.getField<Any>(decor,"mAttachInfo")
+                    org.robolectric.util.ReflectionHelpers.setField(info,"mWindowVisibility",View.VISIBLE)
+                }
+                assertEquals("active mounted framework window",View.VISIBLE,decor.windowVisibility)
+                assertTrue("actual root must have visible global bounds",decor.getGlobalVisibleRect(rect)&&!rect.isEmpty)
+            }
+            layout(owner);test(owner)
+        } finally {
+            controller.pause().stop().destroy();set.invoke(null,old)
+            if(accessibility){shadow.setTouchExplorationEnabled(oldExplore);shadow.setEnabled(oldEnabled)}
+        }
     }
     private fun layout(owner:MainActivity,width:Int=360,height:Int=640) {
         val root=owner.window.decorView;settle()
