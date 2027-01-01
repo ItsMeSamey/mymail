@@ -34,7 +34,7 @@ cd android
 ./gradlew --max-workers=1 -Parm64=true :app:assembleFossRelease
 ```
 
-Android uses `app.smallthingz.bettermail` and Arch Linux uses `smallthingz.bettermail`. Android version code is 10. Sign the release APK before installing. On Arch Linux, run `makepkg -si` at the repository root to build and install the package.
+Android uses `app.itsmesamey.mymail` and Arch Linux uses `itsmesamey.mymail`. Gradle signs releases when `~/.gradle/release.env` supplies the signing settings. The default store is `~/.gradle/release.key`. On Arch Linux, run `makepkg -si` at the repository root to build and install the package.
 
 ## Credential files
 

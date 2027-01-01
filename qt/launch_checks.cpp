@@ -75,7 +75,7 @@ void drive() {
         check(QGuiApplication::applicationDisplayName() == "MyMail" && window->windowTitle() == "MyMail",
               "desktop display name");
         check(QCoreApplication::applicationName() == "BetterMail" &&
-              QGuiApplication::desktopFileName() == "smallthingz.bettermail", "storage and launcher identity");
+              QGuiApplication::desktopFileName() == "itsmesamey.mymail", "storage and launcher identity");
         auto relaunch = [&](const QString &arg = {}) {
             QStringList args{"--secondary"};
             if (!arg.isEmpty()) args.append(arg);

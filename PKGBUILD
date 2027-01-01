@@ -1,8 +1,8 @@
-pkgname=smallthingz.bettermail
+pkgname=itsmesamey.mymail
 pkgver=0.1.0
 pkgrel=44
-conflicts=(itsmesamey.mymail)
-replaces=(itsmesamey.mymail)
+conflicts=(smallthingz.bettermail)
+replaces=(smallthingz.bettermail)
 pkgdesc='Qt mail client with a shared Rust engine'
 arch=(x86_64)
 url=https://github.com/ItsMeSamey/mymail
@@ -47,8 +47,8 @@ package() {
   # One executable. The genuine GUI library is loaded only on a GUI launch.
   install -Dm755 "$srcdir/gui/bin/mymail" "$pkgdir/usr/bin/mymail"
   install -Dm644 "$srcdir/gui/lib/mymail/libmymail-gui.so" "$pkgdir/usr/lib/mymail/libmymail-gui.so"
-  install -Dm644 "$startdir/qt/smallthingz.bettermail.desktop" "$pkgdir/usr/share/applications/smallthingz.bettermail.desktop"
-  install -Dm644 "$startdir/qt/desktop-launcher.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/smallthingz.bettermail.svg"
+  install -Dm644 "$startdir/qt/itsmesamey.mymail.desktop" "$pkgdir/usr/share/applications/itsmesamey.mymail.desktop"
+  install -Dm644 "$startdir/qt/desktop-launcher.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/itsmesamey.mymail.svg"
   # Only private self-use may omit our own MIT text; inherited notices stay.
   if [[ ${MY_LOCAL_PACKAGE:-0} != 1 ]]; then
     install -Dm644 "$startdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"

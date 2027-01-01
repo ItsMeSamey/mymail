@@ -200,8 +200,8 @@ internal class AndroidCenteralProvider(
             string(peer,"device_id"),bool(peer,"initiated_by_local")))
     }
     companion object{
-        private const val APP_ID="app.smallthingz.bettermail"
-        private const val PROVIDER_PACKAGE="com.smallthingz.centeral"
+        private const val APP_ID="app.itsmesamey.mymail"
+        private const val PROVIDER_PACKAGE="app.itsmesamey.mysync"
         internal const val PERMISSION=MySyncClient.OWN_DATA_PERMISSION
         internal const val DEVICE_PREFIX="vault-device-v2:"
         internal fun deviceKey(id:String):String{

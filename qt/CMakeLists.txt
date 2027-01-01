@@ -48,8 +48,8 @@ add_custom_target(mymail ALL
 install(PROGRAMS "${mail_executable}" DESTINATION bin)
 install(TARGETS mymail_gui LIBRARY DESTINATION lib/mymail RUNTIME DESTINATION lib/mymail)
 if(UNIX AND NOT APPLE)
-    install(FILES smallthingz.bettermail.desktop DESTINATION share/applications)
-    install(FILES "${launcher}" DESTINATION share/icons/hicolor/scalable/apps RENAME smallthingz.bettermail.svg)
+    install(FILES itsmesamey.mymail.desktop DESTINATION share/applications)
+    install(FILES "${launcher}" DESTINATION share/icons/hicolor/scalable/apps RENAME itsmesamey.mymail.svg)
 endif()
 
 if(BUILD_TESTING)

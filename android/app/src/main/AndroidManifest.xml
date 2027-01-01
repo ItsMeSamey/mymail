@@ -5,10 +5,10 @@
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK"/>
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS"/>
     <!-- Optional explicit paired-device sync. No runtime request on app start. -->
-    <uses-permission android:name="com.smallthingz.centeral.permission.OWN_DATA"/>
+    <uses-permission android:name="app.itsmesamey.mysync.permission.OWN_DATA"/>
     <queries>
-        <package android:name="com.smallthingz.centeral"/>
-        <provider android:authorities="com.smallthingz.centeral.ipc"/>
+        <package android:name="app.itsmesamey.mysync"/>
+        <provider android:authorities="app.itsmesamey.mysync.ipc"/>
     </queries>
     <application android:enableOnBackInvokedCallback="true" android:label="MyMail" android:allowBackup="false" android:icon="@mipmap/ic_launcher"
         android:theme="@style/BetterMail" android:usesCleartextTraffic="false" android:supportsRtl="true">

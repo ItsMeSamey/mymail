@@ -34,7 +34,7 @@ class MyMailMode11Instrumentation:Instrumentation(){
             val expectedLocal=requireNotNull(arguments.getString("local"))
             check(centeralAccount(expectedAccount)&&centeralAccount(expectedLocal))
             val context=targetContext.applicationContext as Application
-            check(context.packageName=="app.smallthingz.bettermail")
+            check(context.packageName=="app.itsmesamey.mymail")
             runBlocking(Dispatchers.Main){exercise(context,expectedAccount,expectedLocal)}
             result.putString("status","MYMAIL_ACTUAL_MODE11_SYNTHETIC_PASS")
             finish(Activity.RESULT_OK,result)
@@ -84,7 +84,7 @@ class MyMailMode11Instrumentation:Instrumentation(){
         check(app.getSharedPreferences("appearance",0).edit().putInt("theme",2).commit())
         model.synchronizePreferences()
         suspend fun preference():ByteArray = withContext(MailEngine.worker){
-            val trust=ProviderTrust("com.smallthingz.centeral",reviewed.signer)
+            val trust=ProviderTrust("app.itsmesamey.mysync",reviewed.signer)
             val inspected=MySyncClient.inspect(app,trust).completion.toCompletableFuture().get()
             val current=(inspected as Result.Ok).value
             check(current.account==account&&current.local==local)

@@ -15,6 +15,8 @@ val visualTest = providers.gradleProperty("visualTest").orNull == "true"
 val unsigned = providers.gradleProperty("unsignedDebug").orNull == "true"
 val optimize = providers.gradleProperty("optimizeDebug").orNull == "true"
 val mailUi = isolated.rootProject.projectDirectory.dir("kotlin-ui/applications/email/client").asFile
+apply(from = "../release-signing.gradle")
+
 android {
     sourceSets["main"].apply {
         kotlin.directories.add(mailUi.resolve("kotlin").path)
@@ -26,7 +28,7 @@ android {
     buildToolsVersion = "37.0.0"
     ndkVersion = "29.0.14206865"
     defaultConfig {
-        applicationId = "app.smallthingz.bettermail"
+        applicationId = "app.itsmesamey.mymail"
         minSdk = 28
         targetSdk = 37
         versionCode = 16
@@ -87,7 +89,7 @@ val mysyncAar = file(mysyncAarPath)
 check(mysyncAar.isFile) { "Qualified MySync Android client artifact is missing" }
 val mysyncExpectedSha = providers.gradleProperty("mysyncClientAarSha256").orNull
     ?: error("Supply the exact qualified MySync client SHA-256")
-check(mysyncExpectedSha == "8e410f990198b633acfd8081ee01bd49aa2843f2d190b39a60fbcda2e9c04647") { "MySync Android client qualification pin changed" }
+check(mysyncExpectedSha == "1eae643f9b98e828d4c9c848461d114b45a0154ffb92d026926cf02fba7b8d1e") { "MySync Android client qualification pin changed" }
 val mysyncDigest = MessageDigest.getInstance("SHA-256")
 mysyncAar.inputStream().use { input ->
     val buffer = ByteArray(8192)

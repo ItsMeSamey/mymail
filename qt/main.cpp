@@ -43,7 +43,7 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
     // Qt derives existing cache, draft and settings paths from this internal name.
     app.setApplicationName("BetterMail");
     app.setApplicationDisplayName("MyMail");
-    app.setDesktopFileName("smallthingz.bettermail");
+    app.setDesktopFileName("itsmesamey.mymail");
     SingleInstance instance;
     if (auto exitCode = instance.start(app.arguments().value(1))) return *exitCode;
     smallthingz::DesktopUi desktopUi(app);
